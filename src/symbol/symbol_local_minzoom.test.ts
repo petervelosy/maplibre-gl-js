@@ -246,6 +246,27 @@ describe('symbol-local-minzoom', () => {
     });
 });
 
+describe('symbol-local-maxzoom', () => {
+    test('leaves out the near sites and keeps the far ones, so that two layers share the sites between them', () => {
+        const full = sitesLayer({'symbol-local-minzoom': 15.5});
+        const less = sitesLayer({'symbol-local-maxzoom': 15.5});
+        const sites = [{x: 100, n: -200}, {x: 300, n: -200}];
+        const farSites = [{x: 100, n: twice}, {x: 300, n: twice}];
+        const fullTiles = tilesWith(full, sites, farSites);
+        const lessTiles = tilesWith(less, sites, farSites);
+        expect(shown(place(full, fullTiles), fullTiles)).toEqual([['both', 'both'], ['none', 'none']]);
+        expect(shown(place(less, lessTiles), lessTiles)).toEqual([['none', 'none'], ['both', 'both']]);
+    });
+
+    test('is off unset, and leaves out nothing on a flat map below the map\'s zoom', () => {
+        const layer = sitesLayer({'symbol-local-maxzoom': ['get', 'min']});
+        const tiles = tilesWith(layer, [{x: 100, n: -200}, {x: 300, n: -200, min: 17}], [{x: 100, n: twice, min: 15.5}]);
+        expect(shown(place(layer, tiles, 0), tiles)).toEqual([['both', 'both'], ['none']]);
+        // Tilted, the near one with 17 is nearer than the centre but not at 17; the far one, at 15, is kept.
+        expect(shown(place(layer, tiles), tiles)).toEqual([['both', 'both'], ['both']]);
+    });
+});
+
 describe('text-local-minzoom', () => {
     test('drops the name of a site far up the view and keeps its icon, and the near one\'s name', () => {
         const layer = sitesLayer({'symbol-local-minzoom': ['get', 'min'], 'text-local-minzoom': ['get', 'textMin']});

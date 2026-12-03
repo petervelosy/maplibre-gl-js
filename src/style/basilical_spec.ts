@@ -258,6 +258,18 @@ export const basilicalSpec: Record<string, Record<string, unknown>> = {
             },
             "property-type": "data-driven"
         },
+        "symbol-local-maxzoom": {
+            "type": "number",
+            "doc": "The symbol is placed only where its local zoom (see `symbol-local-minzoom`) is below this: the farther counterpart of `symbol-local-minzoom`, as a layer's `maxzoom` is of its `minzoom`. With two layers of one source, one drawing a feature in full from a local zoom and the other in less from below it, each feature is drawn by one of them, the nearer ones in full and the farther ones in less, where `text-local-minzoom` cannot say it: an icon fitted to its text that is to fit a shorter text farther off. A symbol left out by it is not placed, as one hidden by a collision. Unset (the default), it has no upper bound.",
+            "expression": {
+                "interpolated": true,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
         "text-local-minzoom": {
             "type": "number",
             "doc": "The symbol's text is placed only where its local zoom (see `symbol-local-minzoom`) is at least this much; below it the icon is placed alone, as one with `text-optional` is where its text does not fit, and is shown or hidden by its own collision box. A symbol drawn farther off thus shows less of itself before it is left out altogether: its name, then (with `symbol-local-minzoom` set lower) its icon. Below `symbol-local-minzoom` the whole symbol is left out whatever this says. An icon fitted to its text (`icon-text-fit`) keeps the size it was fitted to. Unset (the default), the text is placed with the icon.",

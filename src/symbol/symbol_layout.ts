@@ -785,17 +785,19 @@ function addSymbol(bucket: SymbolBucket,
         textAnchorOffsetEndIndex,
         elevation,
         symbolIdentity(feature),
-        localMinZoom(layer, 'symbol-local-minzoom', feature, canonical),
-        localMinZoom(layer, 'text-local-minzoom', feature, canonical));
+        localZoomBound(layer, 'symbol-local-minzoom', feature, canonical, -Infinity),
+        localZoomBound(layer, 'symbol-local-maxzoom', feature, canonical, Infinity),
+        localZoomBound(layer, 'text-local-minzoom', feature, canonical, -Infinity));
 }
 
 /**
- * `symbol-local-minzoom` or `text-local-minzoom` (the Basilical fork) for a feature, at the zoom of the tile, as
- * `symbol-sort-key` is: -Infinity where unset, which every local zoom is at least.
+ * `symbol-local-minzoom`, `symbol-local-maxzoom` or `text-local-minzoom` (the Basilical fork) for a feature, at the
+ * zoom of the tile, as `symbol-sort-key` is; `unset` where it is not set, a bound every local zoom is within.
  */
-function localMinZoom(layer: SymbolStyleLayer, name: 'symbol-local-minzoom' | 'text-local-minzoom', feature: SymbolFeature, canonical: CanonicalTileID): number {
+function localZoomBound(layer: SymbolStyleLayer, name: 'symbol-local-minzoom' | 'symbol-local-maxzoom' | 'text-local-minzoom',
+    feature: SymbolFeature, canonical: CanonicalTileID, unset: number): number {
     const value = layer.layout.get(name).evaluate(feature, {}, canonical);
-    return typeof value === 'number' && !isNaN(value) ? value : -Infinity;
+    return typeof value === 'number' && !isNaN(value) ? value : unset;
 }
 
 /**

@@ -111,8 +111,10 @@ export const symbolInstance: StructArrayLayout = createLayout([
     {type: 'Float32', name: 'heightOffset'},
     // `symbol-min-distance` (the Basilical fork): a hash of the symbol's evaluated `icon-image` and `text-field`.
     {type: 'Uint32', name: 'identity'},
-    // `symbol-local-minzoom` and `text-local-minzoom` (the Basilical fork), as laid out; -Infinity where unset.
+    // `symbol-local-minzoom`, `symbol-local-maxzoom` and `text-local-minzoom` (the Basilical fork), as laid out; where
+    // unset, -Infinity, Infinity and -Infinity.
     {type: 'Float32', name: 'localMinZoom'},
+    {type: 'Float32', name: 'localMaxZoom'},
     {type: 'Float32', name: 'textLocalMinZoom'}
 ]);
 

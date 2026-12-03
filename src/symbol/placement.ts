@@ -204,7 +204,7 @@ type SymbolPlacementContext = TileLayerParameters & {
      */
     placedByIdentity: Map<number, number[]> | null;
     /**
-     * Whether the layer sets `symbol-local-minzoom` or `text-local-minzoom` (the Basilical fork), so that each
+     * Whether the layer sets `symbol-local-minzoom`, `symbol-local-maxzoom` or `text-local-minzoom` (the Basilical fork), so that each
      * symbol's local zoom is worked out (`Placement._localZoom`).
      */
     localZoomOn: boolean;
@@ -545,12 +545,13 @@ export class Placement {
             }
         }
 
-        // `symbol-local-minzoom` and `text-local-minzoom`: unset, a property's value is the constant undefined.
-        const isSet = (name: 'symbol-local-minzoom' | 'text-local-minzoom') => {
+        // `symbol-local-minzoom`, `symbol-local-maxzoom` and `text-local-minzoom`: unset, a property's value is the
+        // constant undefined.
+        const isSet = (name: 'symbol-local-minzoom' | 'symbol-local-maxzoom' | 'text-local-minzoom') => {
             const value = layout.get(name);
             return !value.isConstant() || value.constantOr(undefined) !== undefined;
         };
-        const localZoomOn = isSet('symbol-local-minzoom') || isSet('text-local-minzoom');
+        const localZoomOn = isSet('symbol-local-minzoom') || isSet('symbol-local-maxzoom') || isSet('text-local-minzoom');
 
         const context: SymbolPlacementContext = {
             ...bucketPart.parameters,
@@ -631,7 +632,7 @@ export class Placement {
     }
 
     /**
-     * Leaves a symbol out for its local zoom (`symbol-local-minzoom`): not placed and taking no room, as one that
+     * Leaves a symbol out for its local zoom (`symbol-local-minzoom`, `symbol-local-maxzoom`): not placed and taking no room, as one that
      * collided. It fades out where it was, its text at the anchor and in the orientation it last had.
      */
     private _leaveOut(context: SymbolPlacementContext, symbolInstance: SymbolInstance): void {
@@ -661,13 +662,13 @@ export class Placement {
 
         const symbolHeightOffset = this._symbolHeightOffset(context, symbolInstance);
 
-        // `symbol-local-minzoom` and `text-local-minzoom` (the Basilical fork): a symbol whose local zoom is below the
-        // first is left out, as if it had collided, and takes no room; one below the second is placed without its
-        // text, as an optional text that does not fit.
+        // `symbol-local-minzoom`, `symbol-local-maxzoom` and `text-local-minzoom` (the Basilical fork): a symbol whose
+        // local zoom is below the first or not below the second is left out, as if it had collided, and takes no room;
+        // one below the third is placed without its text, as an optional text that does not fit.
         let dropText = false;
         if (context.localZoomOn) {
             const localZoom = this._localZoom(context, symbolInstance, symbolHeightOffset);
-            if (localZoom < symbolInstance.localMinZoom) {
+            if (localZoom < symbolInstance.localMinZoom || localZoom >= symbolInstance.localMaxZoom) {
                 this._leaveOut(context, symbolInstance);
                 return;
             }

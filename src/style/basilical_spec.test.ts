@@ -63,13 +63,14 @@ describe('the fork\'s style properties', () => {
         expect(plain.paint.get('line-band-offset').constantOr(1)).toBe(0);
     });
 
-    test('symbol-local-minzoom and text-local-minzoom are valid, evaluate on a site, and are unset by default', () => {
+    test('symbol-local-minzoom, symbol-local-maxzoom and text-local-minzoom are valid, evaluate on a site, and are unset by default', () => {
         const layout = {'icon-image': 'pin', 'text-field': ['get', 'name'],
             'symbol-local-minzoom': ['-', ['coalesce', ['get', 'room'], 0], 1], 'text-local-minzoom': ['get', 'room']};
         const errors = validateStyle({version: 8, sources: {heritage: {type: 'vector', tiles: ['https://example.org/{z}/{x}/{y}.pbf']}},
             layers: [{id: 'pins', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout},
                 {id: 'peaks', type: 'symbol', source: 'heritage', 'source-layer': 'peaks',
-                    layout: {'symbol-local-minzoom': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'text-local-minzoom': 13}}]} as any);
+                    layout: {'symbol-local-minzoom': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'text-local-minzoom': 13,
+                        'symbol-local-maxzoom': ['step', ['zoom'], ['get', 'room'], 14, ['+', ['get', 'room'], 1]]}}]} as any);
         expect(errors).toEqual([]);
 
         const pins = createStyleLayer({id: 'pins', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout} as any, {}) as SymbolStyleLayer;
@@ -83,6 +84,7 @@ describe('the fork\'s style properties', () => {
         expect(plain.layout.get('symbol-local-minzoom').isConstant()).toBe(true);
         expect(plain.layout.get('symbol-local-minzoom').constantOr(0)).toBeUndefined();
         expect(plain.layout.get('text-local-minzoom').constantOr(0)).toBeUndefined();
+        expect(plain.layout.get('symbol-local-maxzoom').constantOr(0)).toBeUndefined();
     });
 
     test('symbol-local-minzoom takes a number', () => {
