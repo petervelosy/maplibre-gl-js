@@ -8,11 +8,13 @@ import {
 } from '../program/fill_extrusion_program.ts';
 import {updatePatternPositionsInProgram} from '../../render/update_pattern_positions_in_program.ts';
 import {translatePosition} from '../../util/util.ts';
+import {type FillExtrusionBucket, TERRAIN_ANCHORED_CENTROID} from '../../data/bucket/fill_extrusion_bucket.ts';
+import {EXTENT} from '../../data/extent.ts';
+import {MercatorCoordinate} from '../../geo/mercator_coordinate.ts';
 
 import type {FrameRenderContext} from '../../render/frame_render_context.ts';
 import type {TileManager} from '../../tile/tile_manager.ts';
 import type {FillExtrusionStyleLayer} from '../../style/style_layer/fill_extrusion_style_layer.ts';
-import type {FillExtrusionBucket} from '../../data/bucket/fill_extrusion_bucket.ts';
 import type {OverscaledTileID} from '../../tile/tile_id.ts';
 
 /**
@@ -28,6 +30,7 @@ export function drawFillExtrusion(tileManager: TileManager, layer: FillExtrusion
     }
 
     if (frameRenderContext.currentPass === 'translucent') {
+        updateTerrainAnchors(tileManager, layer, coords, frameRenderContext);
         const depthMode = new DepthMode(frameRenderContext.context.gl.LEQUAL, DepthMode.ReadWrite, frameRenderContext.depthRangeFor3D);
 
         if (opacity.constantOr(0) === 1 && !layer.paint.get('fill-extrusion-pattern').constantOr(1 as any)) {
@@ -43,6 +46,68 @@ export function drawFillExtrusion(tileManager: TileManager, layer: FillExtrusion
                 frameRenderContext.stencilModeFor3D(),
                 frameRenderContext.colorModeForRenderPass(), frameRenderContext);
         }
+    }
+}
+
+/** Per frame and source: the box round each feature that reaches past its tile, over the tiles loaded, in world units. */
+type AnchorBox = {box: number[]; elevation?: number};
+const anchorBoxes = new WeakMap<FrameRenderContext, Map<TileManager, Map<string, AnchorBox>>>();
+
+/**
+ * Raises every piece of a feature that reaches past its tile by the same elevation (`TerrainAnchor`): the ground, as
+ * drawn, under the middle of the box round all its pieces in the source's tiles loaded, at every zoom -- the box of a
+ * piece and of the same building in its parent tile overlap, and the box round both is the same. Written into the
+ * vertices only where it changed: as the terrain's tiles load, and as tiles come and go.
+ */
+export function updateTerrainAnchors(tileManager: TileManager, layer: FillExtrusionStyleLayer, coords: OverscaledTileID[], frameRenderContext: FrameRenderContext): void {
+    const terrain = frameRenderContext.terrain;
+    if (!terrain) return;
+    let bySource = anchorBoxes.get(frameRenderContext);
+    if (!bySource) anchorBoxes.set(frameRenderContext, bySource = new Map());
+    let boxes = bySource.get(tileManager);
+    if (!boxes) {
+        bySource.set(tileManager, boxes = new Map());
+        for (const id of tileManager.getIds()) {
+            const tile = tileManager.getTileByID(id);
+            if (!tile?.buckets) continue;
+            const {z, x, y} = tile.tileID.canonical;
+            const scale = 1 / (EXTENT * 2 ** z), ox = x + tile.tileID.wrap * 2 ** z;
+            for (const bucket of Object.values(tile.buckets) as FillExtrusionBucket[]) {
+                for (const anchor of bucket.terrainAnchors ?? []) {
+                    const b = anchor.box;
+                    const world = [(ox * EXTENT + b[0]) * scale, (y * EXTENT + b[1]) * scale, (ox * EXTENT + b[2]) * scale, (y * EXTENT + b[3]) * scale];
+                    const box = boxes.get(anchor.key)?.box;
+                    if (!box) { boxes.set(anchor.key, {box: world}); continue; }
+                    box[0] = Math.min(box[0], world[0]); box[1] = Math.min(box[1], world[1]);
+                    box[2] = Math.max(box[2], world[2]); box[3] = Math.max(box[3], world[3]);
+                }
+            }
+        }
+    }
+    const tileZoom = frameRenderContext.projectedCamera.tileZoom;
+    for (const coord of coords) {
+        const bucket = tileManager.getTile(coord)?.getBucket(layer) as FillExtrusionBucket;
+        if (!bucket?.terrainAnchors?.length || !bucket.centroidVertexBuffer) continue;
+        let changed = false;
+        for (const anchor of bucket.terrainAnchors) {
+            const found = boxes.get(anchor.key);
+            if (!found) continue;
+            // In half metres, which reaches past the highest summit as the attribute's 16 bits allow.
+            let elevation = found.elevation;
+            if (elevation === undefined) {
+                const {box} = found;
+                const lngLat = new MercatorCoordinate((box[0] + box[2]) / 2, (box[1] + box[3]) / 2).toLngLat();
+                elevation = found.elevation = Math.max(-32767, Math.min(32767, Math.round(terrain.getElevationForLngLat(lngLat, tileZoom) * 2)));
+            }
+            if (anchor.written === elevation) continue;
+            anchor.written = elevation;
+            changed = true;
+            const array = bucket.centroidVertexArray;
+            for (let r = 0; r < anchor.ranges.length; r += 2) {
+                for (let i = anchor.ranges[r]; i < anchor.ranges[r + 1]; i++) array.emplace(i, TERRAIN_ANCHORED_CENTROID, elevation);
+            }
+        }
+        if (changed) bucket.centroidVertexBuffer.updateData(bucket.centroidVertexArray);
     }
 }
 

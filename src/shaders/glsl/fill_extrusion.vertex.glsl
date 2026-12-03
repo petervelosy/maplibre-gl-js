@@ -59,10 +59,14 @@ void main() {
     // ground under each of its own corners, with a basement below that, so no wall hangs in the air on the downhill
     // side however long it is; a part with a base of its own sits level on its building. A wall or a ruin
     // (`fill-extrusion-terrain-alignment: ground`, the centroid -32768) stands on the ground at every vertex, its top
-    // following the slope too. As MapLibre Native's fork does.
+    // following the slope too. As MapLibre Native's fork does. A feature reaching past its tile (the centroid -32767) is
+    // raised by the elevation in the other coordinate, in half metres: the same for its pieces in every tile
+    // (`TerrainAnchor`).
     #ifdef TERRAIN3D
         float ground = get_elevation(a_pos);
-        float ele = a_centroid.x == -32768.0 ? ground : get_elevation(a_centroid);
+        float ele = a_centroid.x == -32768.0 ? ground
+                  : a_centroid.x == -32767.0 ? a_centroid.y * 0.5
+                  : get_elevation(a_centroid);
         base = base > 0.0 ? base + ele : ground - 10.0;
         height = max(0.0, height) + ele;
     #else

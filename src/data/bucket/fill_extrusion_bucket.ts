@@ -4,6 +4,7 @@ import {type Segment, SegmentVector} from '../segment.ts';
 import {ProgramConfigurationSet} from '../program_configuration.ts';
 import {TriangleIndexArray} from '../index_array_type.ts';
 import {isBoundaryEdge, isEntirelyOutside} from '../extent_bounds.ts';
+import {EXTENT} from '../extent.ts';
 import {VectorTileFeature} from '@mapbox/vector-tile';
 import {classifyRings} from '@maplibre/maplibre-gl-style-spec';
 const EARCUT_MAX_RINGS = 500;
@@ -105,6 +106,33 @@ type EdgeContext = {
  */
 const TERRAIN_ALIGNED_CENTROID = -32768;
 
+/**
+ * The centroid that marks a vertex whose elevation on terrain is given in its other coordinate, in half metres: that of
+ * a feature reaching past its tile (`TerrainAnchor`), worked out on the main thread.
+ */
+export const TERRAIN_ANCHORED_CENTROID = -32767;
+
+/**
+ * A feature, or a building of several pieces, that reaches past its tile's square. A tile holds only the piece of it the
+ * tiler cut out, and the centroid of that piece differs from tile to tile: on a slope each piece of a castle wall was
+ * raised by the ground under a different point, and the wall broke into blocks at different heights at every tile edge,
+ * two of them overlapping in the tiles' buffer. Every piece of it is raised instead by the ground under the middle of
+ * the box round all of its pieces in the tiles loaded (`updateTerrainAnchors`), the same for each.
+ */
+export type TerrainAnchor = {
+    /** The feature's id, or its building's `fill-extrusion-edge-group`: the same in every tile. */
+    key: string;
+    /** The box round the piece of it in this tile, in tile units. */
+    box: [number, number, number, number];
+    /** The vertices raised by it, as start and end pairs in `centroidVertexArray`. */
+    ranges: number[];
+    /** The elevation last written to them, in half metres (main thread). */
+    written?: number;
+};
+
+const reachesPastTile = (box: [number, number, number, number]): boolean =>
+    box[0] < 0 || box[1] < 0 || box[2] > EXTENT || box[3] > EXTENT;
+
 /** The rings with a vertex at least every `step` tile units along each edge, rounded to whole units, as native does. */
 function densify(polygon: Point[][], step: number): Point[][] {
     return polygon.map((ring) => {
@@ -164,6 +192,11 @@ export class FillExtrusionBucket implements Bucket {
     capped: Set<number> = new Set();
     /** Per piece of a building of several: the building's centroid, which all its pieces are raised by on terrain. */
     buildingCentroids: Map<number, Point> = new Map();
+    /** Per piece of a building of several: its building's key and the box round all its pieces in this tile. */
+    buildingBoxes: Map<number, {key: string; box: [number, number, number, number]}> = new Map();
+    /** The features that reach past this tile (`TerrainAnchor`). */
+    terrainAnchors: TerrainAnchor[] = [];
+    anchorsByKey: Map<string, TerrainAnchor> = new Map();
 
     constructor(options: BucketParameters<FillExtrusionStyleLayer>) {
         this.zoom = options.zoom;
@@ -279,6 +312,13 @@ export class FillExtrusionBucket implements Bucket {
             for (const w of walls) { sx += w.a.x; sy += w.a.y; }
             const c = new Point(Math.floor(sx / walls.length), Math.floor(sy / walls.length));
             for (const i of ids) this.buildingCentroids.set(i, c);
+            const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+            for (const i of ids) {
+                const b = boxes.get(i);
+                box[0] = Math.min(box[0], b.x0); box[1] = Math.min(box[1], b.y0);
+                box[2] = Math.max(box[2], b.x1); box[3] = Math.max(box[3], b.y1);
+            }
+            for (const i of ids) this.buildingBoxes.set(i, {key: `edge-group ${group}`, box});
             const grid = new Map<string, number[]>();
             const cellsOf = (w: Wall, visit: (key: string) => void) => {
                 const x0 = Math.floor(Math.min(w.a.x, w.b.x) / cell) - 1, x1 = Math.floor(Math.max(w.a.x, w.b.x) / cell) + 1;
@@ -372,6 +412,7 @@ export class FillExtrusionBucket implements Bucket {
         // `fill-extrusion-terrain-alignment: ground`: a wall or a ruin running up and down a hillside stands on the
         // ground at every vertex, its top following the slope.
         const terrainAligned = layout.get('fill-extrusion-terrain-alignment').evaluate(feature, {}, canonical) === 'ground';
+        const anchor = terrainAligned ? undefined : this.terrainAnchorOf(feature, geometry, index);
         for (let polygon of classifyRings(geometry, EARCUT_MAX_RINGS)) {
             // A shaped roof replaces the flat top; a footprint with a hole keeps a flat top, or the roof would
             // span the courtyard.
@@ -404,6 +445,11 @@ export class FillExtrusionBucket implements Bucket {
             const centroidX = terrainAligned ? TERRAIN_ALIGNED_CENTROID : building ? building.x : Math.floor(centroid.x / centroid.sampleCount);
             const centroidY = terrainAligned ? TERRAIN_ALIGNED_CENTROID : building ? building.y : Math.floor(centroid.y / centroid.sampleCount);
 
+            if (anchor && addedVertices > 0) {
+                const start = this.centroidVertexArray.length, end = start + addedVertices;
+                if (anchor.ranges.length && anchor.ranges[anchor.ranges.length - 1] === start) anchor.ranges[anchor.ranges.length - 1] = end;
+                else anchor.ranges.push(start, end);
+            }
             for (let i = 0; i < addedVertices; i++) {
                 this.centroidVertexArray.emplaceBack(
                     centroidX,
@@ -413,6 +459,38 @@ export class FillExtrusionBucket implements Bucket {
         }
 
         this.programConfigurations.populatePaintArrays(this.layoutVertexArray.length, feature, index, {imagePositions, canonical});
+    }
+
+    /**
+     * The anchor a feature that reaches past this tile is raised by (`TerrainAnchor`), the one of its building for a
+     * piece of one; none for a feature within the tile, or one without an id to find it by in the other tiles.
+     */
+    private terrainAnchorOf(feature: BucketFeature, geometry: Point[][], index: number): TerrainAnchor | undefined {
+        let key: string, box: [number, number, number, number];
+        const building = this.buildingBoxes.get(index);
+        if (building) {
+            ({key, box} = building);
+        } else {
+            if (feature.id === undefined || feature.id === null) return undefined;
+            key = String(feature.id);
+            box = [Infinity, Infinity, -Infinity, -Infinity];
+            for (const ring of geometry) for (const p of ring) {
+                box[0] = Math.min(box[0], p.x); box[1] = Math.min(box[1], p.y);
+                box[2] = Math.max(box[2], p.x); box[3] = Math.max(box[3], p.y);
+            }
+        }
+        if (!reachesPastTile(box)) return undefined;
+        const anchor = this.anchorsByKey.get(key);
+        if (!anchor) {
+            const added = {key, box: [...box] as typeof box, ranges: []};
+            this.terrainAnchors.push(added);
+            this.anchorsByKey.set(key, added);
+            return added;
+        }
+        // One feature in several (a multipolygon the tiler split): the box round them all.
+        anchor.box = [Math.min(anchor.box[0], box[0]), Math.min(anchor.box[1], box[1]),
+            Math.max(anchor.box[2], box[2]), Math.max(anchor.box[3], box[3])];
+        return anchor;
     }
 
     private processPolygon(
@@ -690,4 +768,4 @@ function accumulatePointsToCentroid(centroid: CentroidAccumulator, geometry: Poi
 }
 
 // The pieces' seams are worked out and used on the worker; the main thread draws what they made.
-register('FillExtrusionBucket', FillExtrusionBucket, {omit: ['layers', 'features', 'insideWalls', 'pieces', 'capped', 'buildingCentroids']});
+register('FillExtrusionBucket', FillExtrusionBucket, {omit: ['layers', 'features', 'insideWalls', 'pieces', 'capped', 'buildingCentroids', 'buildingBoxes', 'anchorsByKey']});

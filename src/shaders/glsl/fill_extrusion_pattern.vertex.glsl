@@ -70,7 +70,8 @@ void main() {
 
     #ifdef TERRAIN3D
 	    // Raise the "ceiling" of elements by the elevation of the centroid, in meters.
-        float height_terrain3d_offset = get_elevation(a_centroid);
+        // Or by the elevation given in half metres for a feature reaching past its tile (`TerrainAnchor`).
+        float height_terrain3d_offset = a_centroid.x == -32767.0 ? a_centroid.y * 0.5 : get_elevation(a_centroid);
         // To avoid having buildings "hang above a slope", create a "basement"
         // by lowering the "floor" of ground-level (and below) elements.
         // This is in addition to the elevation of the centroid, in meters.
