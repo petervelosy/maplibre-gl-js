@@ -7,9 +7,11 @@ uniform vec2 u_fill_translate;
 
 layout(location = 0) in vec2 a_pos;
 layout(location = 1) in ivec4 a_normal_ed;
+// A roof vertex's rise above the walls' top, in centimetres (`fill-extrusion-roof-shape`).
+layout(location = 2) in vec2 a_roof;
 
 #ifdef TERRAIN3D
-    layout(location = 2) in vec2 a_centroid;
+    layout(location = 3) in vec2 a_centroid;
 #endif
 
 
@@ -57,7 +59,7 @@ void main() {
     height = max(0.0, height) + height_terrain3d_offset;
 
     float t = float(a_normal_ed.x & 1);
-    float elevation = t > 0.0 ? height : base;
+    float elevation = t > 0.0 ? height + a_roof.x / 100.0 : base;
     vec2 posInTile = a_pos + u_fill_translate;
 
     #ifdef GLOBE

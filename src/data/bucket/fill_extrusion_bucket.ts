@@ -34,10 +34,11 @@ import type {FeatureStates} from '../../source/source_state.ts';
 import type {ImagePosition} from '../../render/image_atlas.ts';
 import type {SubdivisionGranularitySetting} from '../../render/subdivision_granularity_settings.ts';
 import type {VectorTileLayerLike} from '@maplibre/vt-pbf';
+import {buildRoof, openSides, metersPerTileUnit, type RoofMesh} from './roof.ts';
 
 const FACTOR = Math.pow(2, 13);
 
-function addVertex(vertexArray, x, y, nx, ny, nz, t, e) {
+function addVertex(vertexArray, x, y, nx, ny, nz, t, e, rise = 0) {
     vertexArray.emplaceBack(
         // a_pos
         x,
@@ -47,7 +48,10 @@ function addVertex(vertexArray, x, y, nx, ny, nz, t, e) {
         ny * FACTOR * 2,
         nz * FACTOR * 2,
         // edgedistance (used for wrapping patterns around extrusion sides)
-        Math.round(e)
+        Math.round(e),
+        // a_roof: the rise above the walls' top, in centimetres
+        Math.max(0, Math.min(65535, Math.round(rise * 100))),
+        0
     );
 }
 
@@ -177,11 +181,29 @@ export class FillExtrusionBucket implements Bucket {
     }
 
     addFeature(feature: BucketFeature, geometry: Point[][], index: number, canonical: CanonicalTileID, imagePositions: {[_: string]: ImagePosition}, subdivisionGranularity: SubdivisionGranularitySetting): void {
+        // The roof (`fill-extrusion-roof-shape`, OSM Simple 3D Buildings) and whether there are walls under it
+        // (`fill-extrusion-walls`: 0 for a roof open at the sides), as MapLibre Native's fork builds them.
+        const layout = this.layers[0].layout;
+        const shape = layout.get('fill-extrusion-roof-shape').evaluate(feature, {}, canonical);
+        const walls = layout.get('fill-extrusion-walls').evaluate(feature, {}, canonical) >= 0.5;
         for (const polygon of classifyRings(geometry, EARCUT_MAX_RINGS)) {
+            // A shaped roof replaces the flat top; a footprint with a hole keeps a flat top, or the roof would
+            // span the courtyard.
+            let roof: RoofMesh | undefined;
+            if (shape !== 'flat' && polygon.length === 1 && polygon[0].length >= 3 && !isEntirelyOutside(polygon[0])) {
+                const ring = polygon[0].map(p => ({x: p.x, y: p.y}));
+                roof = buildRoof(ring, shape,
+                    layout.get('fill-extrusion-roof-height').evaluate(feature, {}, canonical),
+                    layout.get('fill-extrusion-roof-direction').evaluate(feature, {}, canonical),
+                    metersPerTileUnit(canonical));
+                if (roof && !walls) openSides(roof);
+                if (roof && !roof.triangles.length) roof = undefined;
+            }
             // Compute polygon centroid to calculate elevation in GPU
             const centroid: CentroidAccumulator = {x: 0, y: 0, sampleCount: 0};
             const oldVertexCount = this.layoutVertexArray.length;
-            this.processPolygon(centroid, canonical, feature, polygon, subdivisionGranularity);
+            this.processPolygon(centroid, canonical, feature, polygon, subdivisionGranularity, walls, !roof && walls);
+            if (roof) this.addRoof(roof, walls);
 
             const addedVertices = this.layoutVertexArray.length - oldVertexCount;
 
@@ -204,7 +226,9 @@ export class FillExtrusionBucket implements Bucket {
         canonical: CanonicalTileID,
         feature: BucketFeature,
         polygon: Point[][],
-        subdivisionGranularity: SubdivisionGranularitySetting
+        subdivisionGranularity: SubdivisionGranularitySetting,
+        walls: boolean = true,
+        top: boolean = true
     ): void {
         if (polygon.length < 1) {
             return;
@@ -239,13 +263,15 @@ export class FillExtrusionBucket implements Bucket {
                 continue;
             }
 
+            if (!walls) continue;
             const subdividedRing = subdivideVertexLine(ring, granularity, isPolygon);
             this._generateSideFaces(subdividedRing, segmentReference);
         }
 
         // Only triangulate and draw the area of the feature if it is a polygon
         // Other feature types (e.g. LineString) do not have area, so triangulation is pointless / undefined
-        if (!isPolygon)
+        // A shaped roof draws its own top (`addRoof`).
+        if (!isPolygon || !top)
             return;
 
         // Do not generate outlines, since outlines already got subdivided earlier.
@@ -262,6 +288,26 @@ export class FillExtrusionBucket implements Bucket {
             subdividedPolygon.verticesFlattened,
             subdividedPolygon.indicesTriangles
         );
+    }
+
+    /**
+     * A roof's vertices on the walls' top, each risen by its own height (`a_roof`) and lit by its face's normal;
+     * without walls (`fill-extrusion-walls` 0) every triangle twice, wound both ways, so the roof is seen from below
+     * too.
+     */
+    private addRoof(roof: RoofMesh, walls: boolean): void {
+        const triangles = roof.triangles.length * (walls ? 1 : 2);
+        const segment = this.segments.prepareSegment(roof.vertices.length, this.layoutVertexArray, this.indexArray);
+        const base = segment.vertexLength;
+        for (const v of roof.vertices) {
+            addVertex(this.layoutVertexArray, Math.round(v.x), Math.round(v.y), v.n[0], v.n[1], v.n[2], 1, 0, v.rise);
+        }
+        for (const [a, b, c] of roof.triangles) {
+            this.indexArray.emplaceBack(base + a, base + b, base + c);
+            if (!walls) this.indexArray.emplaceBack(base + a, base + c, base + b);
+        }
+        segment.vertexLength += roof.vertices.length;
+        segment.primitiveLength += triangles;
     }
 
     /**
