@@ -30,6 +30,15 @@ out float v_gamma_scale;
 #ifdef GLOBE
 out float v_depth;
 #endif
+#ifdef LINE_LOCAL_MINZOOM
+// line-local-minzoom (the Basilical fork): the map's zoom at the centre of the screen.
+uniform highp float u_zoom;
+// The line's local minimum zoom less the map's zoom and log2 of the camera's distance to the centre (x), and the
+// point's depth along the view, its clip w (y), from which the fragment shader works out its local zoom: w is
+// interpolated exactly across a triangle, its logarithm would not be.
+out highp vec2 v_local_zoom;
+#pragma maplibre: define mediump float local_minzoom
+#endif
 
 #pragma maplibre: define highp vec4 color
 #pragma maplibre: define lowp float blur
@@ -51,6 +60,9 @@ void main() {
     #pragma maplibre: initialize lowp float floorwidth
     #pragma maplibre: initialize mediump vec4 dasharray_from
     #pragma maplibre: initialize mediump vec4 dasharray_to
+    #ifdef LINE_LOCAL_MINZOOM
+    #pragma maplibre: initialize mediump float local_minzoom
+    #endif
 
     // Move vertex outside clip space to discard triangle when opacity is negligible
     if (opacity < 0.01) {
@@ -118,5 +130,8 @@ void main() {
 
     v_tex_a = vec2(linesofar * u_patternscale_a_x / floorwidth, normal.y * u_patternscale_a_y + (float(dasharray_from.y) + 0.5) / u_lineatlas_height);
     v_tex_b = vec2(linesofar * u_patternscale_b_x / floorwidth, normal.y * u_patternscale_b_y + (float(dasharray_to.y) + 0.5) / u_lineatlas_height);
+    #ifdef LINE_LOCAL_MINZOOM
+    v_local_zoom = vec2(u_zoom + log2(u_camera_to_center_distance) - local_minzoom, gl_Position.w);
+    #endif
     v_width2 = vec2(outset, inset);
 }

@@ -10,6 +10,9 @@ in float v_gamma_scale;
 #ifdef GLOBE
 in float v_depth;
 #endif
+#ifdef LINE_LOCAL_MINZOOM
+in highp vec2 v_local_zoom;
+#endif
 
 #pragma maplibre: define highp vec4 color
 #pragma maplibre: define lowp float blur
@@ -44,6 +47,11 @@ void main() {
     float sdfdist = mix(sdfdist_a, sdfdist_b, u_mix);
     float sdfgamma = (u_lineatlas_width / 256.0 / u_device_pixel_ratio) / min(dasharray_from.w, dasharray_to.w);
     alpha *= smoothstep(0.5 - sdfgamma / floorwidth, 0.5 + sdfgamma / floorwidth, sdfdist);
+
+    #ifdef LINE_LOCAL_MINZOOM
+    // line-local-minzoom, as in line.fragment.glsl.
+    alpha *= clamp(1.0 + 2.0 * (v_local_zoom.x - log2(max(v_local_zoom.y, 1.0e-6))), 0.0, 1.0);
+    #endif
 
     fragColor = color * (alpha * opacity);
 

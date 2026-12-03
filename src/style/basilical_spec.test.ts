@@ -2,6 +2,7 @@ import {describe, test, expect} from 'vitest';
 import {createStyleLayer} from './create_style_layer.ts';
 import {validateStyle} from './validate_style.ts';
 import {EvaluationParameters} from './evaluation_parameters.ts';
+import {basilicalSpec} from './basilical_spec.ts';
 
 import type {FillExtrusionStyleLayer} from './style_layer/fill_extrusion_style_layer.ts';
 import type {LineStyleLayer} from './style_layer/line_style_layer.ts';
@@ -91,6 +92,28 @@ describe('the fork\'s style properties', () => {
         const errors = validateStyle({version: 8, sources: {heritage: {type: 'vector', tiles: ['https://example.org/{z}/{x}/{y}.pbf']}},
             layers: [{id: 'pins', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout: {'symbol-local-minzoom': 'far'}}]} as any);
         expect(errors.map((e) => e.message)).toEqual([expect.stringContaining('number expected')]);
+    });
+
+    test('line-local-minzoom is valid, evaluates on a route, is unset by default and is not transitioned', () => {
+        const paint = {'line-local-minzoom': ['case', ['==', ['get', 'rid'], 7], -100, ['step', ['coalesce', ['get', 'level'], 3], 0, 2, 10, 3, 12]]};
+        const errors = validateStyle({version: 8, sources: {trails: {type: 'vector', tiles: ['https://example.org/{z}/{x}/{y}.pbf']}},
+            layers: [{id: 'routes', type: 'line', source: 'trails', 'source-layer': 'trails', paint},
+                {id: 'contours', type: 'line', source: 'trails', 'source-layer': 'contours',
+                    paint: {'line-local-minzoom': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 13]}},
+                {id: 'roads', type: 'line', source: 'trails', 'source-layer': 'roads', paint: {'line-local-minzoom': 'far'}}]} as any);
+        expect(errors.map((e) => e.message)).toEqual([expect.stringContaining('number expected')]);
+
+        const routes = createStyleLayer({id: 'routes', type: 'line', source: 'trails', 'source-layer': 'trails', paint} as any, {}) as LineStyleLayer;
+        routes.recalculate(new EvaluationParameters(13), []);
+        expect(routes.paint.get('line-local-minzoom').evaluate({type: 2, properties: {level: 3}} as any, {})).toBe(12);
+        expect(routes.paint.get('line-local-minzoom').evaluate({type: 2, properties: {level: 2}} as any, {})).toBe(10);
+        expect(routes.paint.get('line-local-minzoom').evaluate({type: 2, properties: {level: 0}} as any, {})).toBe(0);
+        expect(routes.paint.get('line-local-minzoom').evaluate({type: 2, properties: {level: 3, rid: 7}} as any, {})).toBe(-100);
+
+        const plain = createStyleLayer({id: 'roads', type: 'line', source: 'roads', 'source-layer': 'roads'} as any, {}) as LineStyleLayer;
+        plain.recalculate(new EvaluationParameters(13), []);
+        expect(plain.paint.get('line-local-minzoom').constantOr(1)).toBeUndefined();
+        expect(basilicalSpec['paint_line']['line-local-minzoom']['transition']).toBe(false);
     });
 
     test('line-band-count is never below nought', () => {

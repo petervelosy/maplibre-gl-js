@@ -10,6 +10,9 @@ in float v_band_outside;
 #ifdef GLOBE
 in float v_depth;
 #endif
+#ifdef LINE_LOCAL_MINZOOM
+in highp vec2 v_local_zoom;
+#endif
 
 #pragma maplibre: define highp vec4 color
 #pragma maplibre: define lowp float blur
@@ -55,6 +58,14 @@ void main() {
     if (v_normal.x > 0.0) discard;
     #endif
     alpha = clamp((v_width2.s - dist) / blur2, 0.0, 1.0);
+    #endif
+
+    #ifdef LINE_LOCAL_MINZOOM
+    // line-local-minzoom: the local zoom of this pixel of the line, the map's zoom less one for each doubling of its
+    // depth beyond the centre's (as symbol-local-minzoom's, placement.ts localZoomAt), against the line's minimum. The
+    // line fades in over the half zoom below its minimum, a band about a sixth of the screen high at a pitch of 60
+    // degrees: narrower, and the edge reads as a line drawn across the map that moves as the camera does.
+    alpha *= clamp(1.0 + 2.0 * (v_local_zoom.x - log2(max(v_local_zoom.y, 1.0e-6))), 0.0, 1.0);
     #endif
 
     fragColor = color * (alpha * opacity * v_surface_visibility);

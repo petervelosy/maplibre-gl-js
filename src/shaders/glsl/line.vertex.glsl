@@ -30,6 +30,15 @@ out float v_band_outside;
 #ifdef GLOBE
 out float v_depth;
 #endif
+#ifdef LINE_LOCAL_MINZOOM
+// line-local-minzoom (the Basilical fork): the map's zoom at the centre of the screen.
+uniform highp float u_zoom;
+// The line's local minimum zoom less the map's zoom and log2 of the camera's distance to the centre (x), and the
+// point's depth along the view, its clip w (y), from which the fragment shader works out its local zoom: w is
+// interpolated exactly across a triangle, its logarithm would not be.
+out highp vec2 v_local_zoom;
+#pragma maplibre: define mediump float local_minzoom
+#endif
 
 #pragma maplibre: define highp vec4 color
 #pragma maplibre: define lowp float blur
@@ -49,6 +58,9 @@ void main() {
     #pragma maplibre: initialize mediump float width
     #pragma maplibre: initialize mediump float band_count
     #pragma maplibre: initialize mediump float band_offset
+    #ifdef LINE_LOCAL_MINZOOM
+    #pragma maplibre: initialize mediump float local_minzoom
+    #endif
 
     // Move vertex outside clip space to discard triangle when opacity is negligible
     if (opacity < 0.01) {
@@ -174,6 +186,11 @@ void main() {
         float extrude_length_without_perspective = length(dist);
         float extrude_length_with_perspective = length((projected_with_extrude.xy - projected_no_extrude.xy) / projected_with_extrude.w * u_units_to_pixels);
         v_gamma_scale = extrude_length_without_perspective / extrude_length_with_perspective;
+    #endif
+
+    #ifdef LINE_LOCAL_MINZOOM
+    // The depth of the point as drawn: on the terrain with line-terrain-alignment: surface.
+    v_local_zoom = vec2(u_zoom + log2(u_camera_to_center_distance) - local_minzoom, gl_Position.w);
     #endif
 
     v_width2 = vec2(outset, inset);

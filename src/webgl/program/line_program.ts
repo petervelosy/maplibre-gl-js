@@ -13,11 +13,13 @@ import type {ProjectedCamera} from '../../camera/projected_camera.ts';
 export type LineUniformsType = {
     'u_translation': Uniform2f;
     'u_ratio': Uniform1f;
+    'u_zoom': Uniform1f;
 };
 
 export type LineGradientUniformsType = {
     'u_translation': Uniform2f;
     'u_ratio': Uniform1f;
+    'u_zoom': Uniform1f;
     'u_image': Uniform1i;
     'u_image_height': Uniform1f;
 };
@@ -34,6 +36,7 @@ export type LinePatternUniformsType = {
 export type LineSDFUniformsType = {
     'u_translation': Uniform2f;
     'u_ratio': Uniform1f;
+    'u_zoom': Uniform1f;
     'u_tileratio': Uniform1f;
     'u_crossfade_from': Uniform1f;
     'u_crossfade_to': Uniform1f;
@@ -46,6 +49,7 @@ export type LineSDFUniformsType = {
 export type LineGradientSDFUniformsType = {
     'u_translation': Uniform2f;
     'u_ratio': Uniform1f;
+    'u_zoom': Uniform1f;
     'u_image': Uniform1i;
     'u_image_height': Uniform1f;
     'u_tileratio': Uniform1f;
@@ -60,11 +64,13 @@ export type LineGradientSDFUniformsType = {
 const lineUniforms = (context: Context, locations: UniformLocations): LineUniformsType => ({
     'u_translation': new Uniform2f(context, locations.u_translation),
     'u_ratio': new Uniform1f(context, locations.u_ratio),
+    'u_zoom': new Uniform1f(context, locations.u_zoom),
 });
 
 const lineGradientUniforms = (context: Context, locations: UniformLocations): LineGradientUniformsType => ({
     'u_translation': new Uniform2f(context, locations.u_translation),
     'u_ratio': new Uniform1f(context, locations.u_ratio),
+    'u_zoom': new Uniform1f(context, locations.u_zoom),
     'u_image': new Uniform1i(context, locations.u_image),
     'u_image_height': new Uniform1f(context, locations.u_image_height)
 });
@@ -81,6 +87,7 @@ const linePatternUniforms = (context: Context, locations: UniformLocations): Lin
 const lineSDFUniforms = (context: Context, locations: UniformLocations): LineSDFUniformsType => ({
     'u_translation': new Uniform2f(context, locations.u_translation),
     'u_ratio': new Uniform1f(context, locations.u_ratio),
+    'u_zoom': new Uniform1f(context, locations.u_zoom),
     'u_image': new Uniform1i(context, locations.u_image),
     'u_mix': new Uniform1f(context, locations.u_mix),
     'u_tileratio': new Uniform1f(context, locations.u_tileratio),
@@ -93,6 +100,7 @@ const lineSDFUniforms = (context: Context, locations: UniformLocations): LineSDF
 const lineGradientSDFUniforms = (context: Context, locations: UniformLocations): LineGradientSDFUniformsType => ({
     'u_translation': new Uniform2f(context, locations.u_translation),
     'u_ratio': new Uniform1f(context, locations.u_ratio),
+    'u_zoom': new Uniform1f(context, locations.u_zoom),
     'u_image': new Uniform1i(context, locations.u_image),
     'u_image_height': new Uniform1f(context, locations.u_image_height),
     'u_tileratio': new Uniform1f(context, locations.u_tileratio),
@@ -113,6 +121,9 @@ const lineUniformValues = (
     return {
         'u_translation': calculateTranslation(projectedCamera, tile, layer),
         'u_ratio': ratioScale / pixelsToTileUnits(tile, 1, projectedCamera.zoom),
+        // `line-local-minzoom` (the Basilical fork): the map's zoom at the centre of the screen, from which the
+        // fragment shader works out the local zoom of each pixel of the line.
+        'u_zoom': projectedCamera.zoom,
     };
 };
 

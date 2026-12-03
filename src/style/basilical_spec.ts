@@ -357,6 +357,19 @@ export const basilicalSpec: Record<string, Record<string, unknown>> = {
                 ]
             },
             "property-type": "data-driven"
+        },
+        "line-local-minzoom": {
+            "type": "number",
+            "doc": "The line is drawn only where its local zoom (see `symbol-local-minzoom`) is at least this much, fading in over the half zoom below it: from nothing at half a zoom less to the whole line at this zoom. In a tilted view the far part of a line is drawn as small as at a lower zoom, and with this it is left out there as a map zoomed out to that zoom would leave it out (by a filter or a `minzoom` on the zoom), rather than drawn as densely as near the centre in a band squeezed thin by the distance; on a flat map the local zoom is the map's everywhere, and the line is drawn or not as a whole. Measured per pixel, at the point of the line drawn there (on the terrain with `line-terrain-alignment: surface`). Not applied to a line draped over the terrain, whose image is drawn once for every view, nor to a gradient or pattern line. A feature for which it evaluates to nothing is drawn as with 0. Unset (the default), the line is drawn at every distance, at no cost.",
+            "transition": false,
+            "expression": {
+                "interpolated": true,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
         }
     },
     "paint_fill-extrusion": {

@@ -200,9 +200,22 @@ function drawLineTiles(
     const passes = banded ?
         [['#define LINE_BAND', '#define LINE_BAND_CAPS'], ...[2, 1, 0].map((ring) => ['#define LINE_BAND', `#define LINE_BAND_RING ${ring}.0`])] :
         [[]];
+    const localMinzoom = lineLocalMinzoomDefines(layer, programId, frameRenderContext.isRenderingToTexture);
     for (const defines of passes) {
-        drawLinePass(painter, tileManager, layer, coords, frameRenderContext, programId, onSurface, depthMode, colorMode, defines);
+        drawLinePass(painter, tileManager, layer, coords, frameRenderContext, programId, onSurface, depthMode, colorMode, [...defines, ...localMinzoom]);
     }
+}
+
+/**
+ * `line-local-minzoom` (the Basilical fork): the line fades out where its local zoom is below the property, worked out
+ * per pixel in the fragment shader. Only where it is set, so that a line without it costs nothing more; on the plain
+ * and the dashed programs; and not into the image draped over the terrain, which is drawn for a tile once, not for
+ * every view, so that nothing in it can depend on the camera.
+ */
+export function lineLocalMinzoomDefines(layer: LineStyleLayer, programId: string, renderingToTexture: boolean): string[] {
+    const value = layer.paint.get('line-local-minzoom').constantOr(1);
+    const on = value !== undefined && value !== null && (programId === 'line' || programId === 'lineSDF') && !renderingToTexture;
+    return on ? ['#define LINE_LOCAL_MINZOOM'] : [];
 }
 
 function drawLinePass(
