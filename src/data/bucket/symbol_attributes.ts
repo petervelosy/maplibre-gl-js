@@ -108,7 +108,9 @@ export const symbolInstance: StructArrayLayout = createLayout([
     {type: 'Float32', name: 'collisionCircleDiameter'},
     {type: 'Uint16', name: 'textAnchorOffsetStartIndex'},
     {type: 'Uint16', name: 'textAnchorOffsetEndIndex'},
-    {type: 'Float32', name: 'heightOffset'}
+    {type: 'Float32', name: 'heightOffset'},
+    // `symbol-min-distance` (the Basilical fork): a hash of the symbol's evaluated `icon-image` and `text-field`.
+    {type: 'Uint32', name: 'identity'}
 ]);
 
 export const glyphOffset: StructArrayLayout = createLayout([

@@ -196,6 +196,13 @@ type SymbolPlacementContext = TileLayerParameters & {
      * without (symbolLiftMetresPerDepth).
      */
     liftMetresPerDepth: number;
+    /** `symbol-min-distance` (the Basilical fork) in pixels at the current zoom; 0 leaves it off. */
+    minDistance: number;
+    /**
+     * Where the layer's symbols placed so far in this pass stand on the screen, by their identity
+     * (`SymbolInstance.identity`), as x, y pairs; for `symbol-min-distance`.
+     */
+    placedByIdentity: Map<number, number[]> | null;
     /** The symbols already placed in this pass, so that a label in more than one tile is placed only once. */
     seenCrossTileIDs: {[k in string | number]: boolean};
     showCollisionBoxes: boolean;
@@ -256,6 +263,12 @@ export class Placement {
         icon: number[];
     }>>;
     lastOpacityInputs: WeakMap<SymbolBucket, OpacityInputs>;
+    /**
+     * `symbol-min-distance` (the Basilical fork): for each layer, where its symbols placed so far in this pass stand
+     * on the screen, by their identity. A layer is placed across tiles and frames (`PauseablePlacement`), so this
+     * lives as long as the placement does.
+     */
+    placedByIdentity: Map<string, Map<number, number[]>>;
 
     constructor(projectedCamera: ProjectedCamera, terrain: Terrain, fadeDuration: number, crossSourceCollisions: boolean, prevPlacement?: Placement) {
         this.projectedCamera = projectedCamera;
@@ -275,6 +288,7 @@ export class Placement {
             icon: number[];
         }>>();
         this.lastOpacityInputs = new WeakMap();
+        this.placedByIdentity = new Map();
 
         this.prevPlacement = prevPlacement;
         if (prevPlacement) {
@@ -502,6 +516,19 @@ export class Placement {
         const getElevation = this._getTerrainElevationFunc(tileID);
         const simpleProjectionMatrix = getCameraMath(this.projectedCamera).getFastPathSimpleProjectionMatrix(this.projectedCamera, tileID);
 
+        // `symbol-min-distance` at the zoom the style layer was last evaluated at, the map's (not the zoom of the
+        // tile the bucket was laid out for), so that it follows the zoom as the map zooms. What it compares is the
+        // layer's own symbols, of every tile.
+        const minDistance = layout.get('symbol-min-distance');
+        let placedByIdentity: Map<number, number[]> | null = null;
+        if (minDistance > 0) {
+            placedByIdentity = this.placedByIdentity.get(bucket.layerIds[0]);
+            if (!placedByIdentity) {
+                placedByIdentity = new Map();
+                this.placedByIdentity.set(bucket.layerIds[0], placedByIdentity);
+            }
+        }
+
         const context: SymbolPlacementContext = {
             ...bucketPart.parameters,
             textOptional,
@@ -520,6 +547,8 @@ export class Placement {
             simpleProjectionMatrix,
             liftMetresPerDepth: layout.get('symbol-placement') === 'point' ?
                 symbolLiftMetresPerDepth(this.projectedCamera, layout.get('symbol-z-lift')) : 0,
+            minDistance,
+            placedByIdentity,
             seenCrossTileIDs,
             showCollisionBoxes
         };
@@ -727,6 +756,38 @@ export class Placement {
             placeIcon &&= placeText;
         }
 
+        // `symbol-min-distance`: a symbol is left out where one of this layer with the same image and text already
+        // stands within that many pixels on the screen, so that a route's waymark, drawn along each of its ways, is not
+        // repeated on nearly every way when the map is zoomed out, as OsmAnd's `textMinDistance` and Organic Maps'
+        // shields keep theirs apart. Left out, it is not placed, as if it collided, and fades as such; also where
+        // `*-overlap` would show it. Measured between the anchors, on the ground (elevated on terrain), across tiles
+        // and features.
+        let tooClose = false;
+        let minDistanceAnchor: [number, number] | null = null;
+        if (context.minDistance > 0 && (placeText || placeIcon || context.alwaysShowText || context.alwaysShowIcon)) {
+            const x = symbolInstance.anchorX;
+            const y = symbolInstance.anchorY;
+            const anchor = this.collisionIndex.projectAndGetPerspectiveRatio(x, y, context.unwrappedTileID,
+                context.getElevation ? context.getElevation(x, y) : undefined, context.simpleProjectionMatrix);
+            const placedLikeIt = context.placedByIdentity.get(symbolInstance.identity);
+            if (placedLikeIt) {
+                const minDistanceSquared = context.minDistance * context.minDistance;
+                for (let k = 0; k < placedLikeIt.length; k += 2) {
+                    const dx = placedLikeIt[k] - anchor.x;
+                    const dy = placedLikeIt[k + 1] - anchor.y;
+                    if (dx * dx + dy * dy < minDistanceSquared) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+            }
+            if (tooClose) {
+                placeText = placeIcon = false;
+            } else {
+                minDistanceAnchor = [anchor.x, anchor.y];
+            }
+        }
+
         const hasTextBox = placeText && placedGlyphBoxes.placeable;
         const hasIconBox = placeIcon && placedIconBoxes.placeable;
 
@@ -779,8 +840,13 @@ export class Placement {
         if (context.bucket.bucketInstanceId === 0) throw new Error('context.bucket.bucketInstanceId can\'t be 0');
 
         // Do not show text or icons that are occluded by the globe, even if overlap mode is 'always'!
-        const textVisible: boolean = (placeText || context.alwaysShowText) && !(placedGlyphBoxes?.occluded);
-        const iconVisible = (placeIcon || context.alwaysShowIcon) && !(placedIconBoxes?.occluded);
+        const textVisible: boolean = !tooClose && (placeText || context.alwaysShowText) && !(placedGlyphBoxes?.occluded);
+        const iconVisible = !tooClose && (placeIcon || context.alwaysShowIcon) && !(placedIconBoxes?.occluded);
+        if (minDistanceAnchor && (textVisible || iconVisible)) {
+            const placedLikeIt = context.placedByIdentity.get(symbolInstance.identity);
+            if (placedLikeIt) placedLikeIt.push(minDistanceAnchor[0], minDistanceAnchor[1]);
+            else context.placedByIdentity.set(symbolInstance.identity, minDistanceAnchor);
+        }
         this.placements[symbolInstance.crossTileID] = new JointPlacement(textVisible, iconVisible, offscreen || context.bucket.justReloaded);
         context.seenCrossTileIDs[symbolInstance.crossTileID] = true;
     }

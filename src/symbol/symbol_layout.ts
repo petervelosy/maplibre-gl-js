@@ -783,7 +783,17 @@ function addSymbol(bucket: SymbolBucket,
         collisionCircleDiameter,
         textAnchorOffsetStartIndex,
         textAnchorOffsetEndIndex,
-        elevation);
+        elevation,
+        symbolIdentity(feature));
+}
+
+/**
+ * `symbol-min-distance` (the Basilical fork, as MapLibre Native's fork has it): a symbol's identity, its evaluated
+ * `icon-image` and `text-field` together. Two symbols are the same when both are; the text is hashed with the image's
+ * hash as its seed, so an image and a text that only run into one another ("ab" + "c", "a" + "bc") are told apart.
+ */
+export function symbolIdentity(feature: SymbolFeature): number {
+    return murmur3(feature.text ? feature.text.toString() : '', murmur3(feature.icon ? feature.icon.name : ''));
 }
 
 function anchorIsTooClose(bucket: SymbolBucket, text: string, repeatDistance: number, anchor: Point) {

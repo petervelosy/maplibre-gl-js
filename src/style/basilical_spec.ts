@@ -232,6 +232,20 @@ export const basilicalSpec: Record<string, Record<string, unknown>> = {
             },
             "property-type": "data-constant"
         },
+        "symbol-min-distance": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "units": "pixels",
+            "doc": "A symbol is not placed where another symbol of this layer with the same evaluated `icon-image` and `text-field` is already placed within this many pixels on the screen, measured between their anchors: a route's waymark drawn along each of its ways is not repeated on nearly every way when the map is zoomed out, while the marks of two different routes do not hide each other. It holds across features and across tiles, in every placement as the map moves and zooms, and with `icon-allow-overlap` and `text-allow-overlap` as well; a symbol it leaves out fades as one hidden by a collision does. Which of two symbols stays is decided as for a collision: the one placed first. 0 (the default) turns it off. OsmAnd's `textMinDistance` and the `min_distance` around road shields in Organic Maps do the same.",
+            "expression": {
+                "interpolated": true,
+                "parameters": [
+                    "zoom"
+                ]
+            },
+            "property-type": "data-constant"
+        },
         "symbol-occlusion-opacity": {
             "type": "number",
             "default": 1,
