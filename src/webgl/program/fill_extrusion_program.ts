@@ -24,6 +24,8 @@ export type FillExtrusionUniformsType = {
     'u_lightcolor': Uniform3f;
     'u_vertical_gradient': Uniform1f;
     'u_fill_translate': Uniform2f;
+    // The edge (`fill-extrusion-edge-width`): drawing-buffer pixels per CSS pixel.
+    'u_pixel_ratio': Uniform1f;
 };
 
 export type FillExtrusionPatternUniformsType = {
@@ -34,6 +36,8 @@ export type FillExtrusionPatternUniformsType = {
     'u_height_factor': Uniform1f;
     'u_vertical_gradient': Uniform1f;
     'u_fill_translate': Uniform2f;
+    // The edge (`fill-extrusion-edge-width`): drawing-buffer pixels per CSS pixel.
+    'u_pixel_ratio': Uniform1f;
     // pattern uniforms:
     'u_texsize': Uniform2f;
     'u_image': Uniform1i;
@@ -50,6 +54,7 @@ const fillExtrusionUniforms = (context: Context, locations: UniformLocations): F
     'u_lightcolor': new Uniform3f(context, locations.u_lightcolor),
     'u_vertical_gradient': new Uniform1f(context, locations.u_vertical_gradient),
     'u_fill_translate': new Uniform2f(context, locations.u_fill_translate),
+    'u_pixel_ratio': new Uniform1f(context, locations.u_pixel_ratio),
 });
 
 const fillExtrusionPatternUniforms = (context: Context, locations: UniformLocations): FillExtrusionPatternUniformsType => ({
@@ -60,6 +65,7 @@ const fillExtrusionPatternUniforms = (context: Context, locations: UniformLocati
     'u_vertical_gradient': new Uniform1f(context, locations.u_vertical_gradient),
     'u_height_factor': new Uniform1f(context, locations.u_height_factor),
     'u_fill_translate': new Uniform2f(context, locations.u_fill_translate),
+    'u_pixel_ratio': new Uniform1f(context, locations.u_pixel_ratio),
     // pattern uniforms
     'u_image': new Uniform1i(context, locations.u_image),
     'u_texsize': new Uniform2f(context, locations.u_texsize),
@@ -74,6 +80,7 @@ const fillExtrusionUniformValues = (
     light: Readonly<LightPropsPossiblyEvaluated>,
     shouldUseVerticalGradient: boolean,
     translate: [number, number],
+    pixelRatio: number = 1
 ): UniformValues<FillExtrusionUniformsType> => {
     const lightPos = sphericalToCartesian(light.position);
     const lightMat = mat3.create();
@@ -92,6 +99,7 @@ const fillExtrusionUniformValues = (
         'u_lightcolor': [lightColor.r, lightColor.g, lightColor.b],
         'u_vertical_gradient': +shouldUseVerticalGradient,
         'u_fill_translate': translate,
+        'u_pixel_ratio': pixelRatio,
     };
 };
 

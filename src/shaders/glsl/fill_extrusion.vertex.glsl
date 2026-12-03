@@ -4,11 +4,15 @@ uniform lowp vec3 u_lightpos_globe;
 uniform lowp float u_lightintensity;
 uniform float u_vertical_gradient;
 uniform vec2 u_fill_translate;
+// The edge (`fill-extrusion-edge-width`): drawing-buffer pixels per CSS pixel. CSS pixels per clip unit are the
+// prelude's u_units_to_pixels.
+uniform float u_pixel_ratio;
 
 layout(location = 0) in vec2 a_pos;
 layout(location = 1) in ivec4 a_normal_ed;
-// A roof vertex's rise above the walls' top, in centimetres (`fill-extrusion-roof-shape`).
-layout(location = 2) in vec2 a_roof;
+// x: a roof vertex's rise above the walls' top, in centimetres (`fill-extrusion-roof-shape`); y: the edge (see
+// `packEdge` and `packRoofEdge` in fill_extrusion_bucket.ts); z, w: along a wall and its length, in tile units.
+layout(location = 2) in vec4 a_roof;
 
 #ifdef TERRAIN3D
     layout(location = 3) in vec2 a_centroid;
@@ -16,6 +20,15 @@ layout(location = 2) in vec2 a_roof;
 
 
 out vec4 v_color;
+// The edge: distances to the wall's corners (tile units; huge where there is no corner), to its top and its bottom
+// (metres; huge for a wall standing on the ground), a roof triangle's barycentric coordinate and which of its edges are
+// the roof's outline, and the width in drawing-buffer pixels: 0 none, -1 a top strip, which is all edge. Not `flat`
+// (Safari), as each is the same at every corner of its triangle.
+out vec2 v_corners;
+out vec2 v_top_bottom;
+out vec3 v_bary;
+out float v_outline;
+out float v_edge_width;
 
 #pragma maplibre: define highp float base
 #pragma maplibre: define highp float height
@@ -62,6 +75,53 @@ void main() {
     float elevation = t > 0.0 ? height + a_roof.x / 100.0 : base;
     vec2 posInTile = a_pos + u_fill_translate;
 
+    // The edge, as MapLibre Native's fork draws it.
+    int code = int(a_roof.y);
+    v_corners = vec2(1e6);
+    v_top_bottom = vec2(1e6);
+    v_bary = vec3(1.0);
+    v_outline = 0.0;
+    v_edge_width = 0.0;
+    bool strip = false;
+    if (code >= 32768) {
+        // A roof triangle's corner: its barycentric coordinate, and which of its edges are the roof's outline.
+        int corner = code & 3;
+        v_bary = corner == 0 ? vec3(1.0, 0.0, 0.0) : corner == 1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+        v_outline = float((code >> 2) & 7);
+        v_edge_width = v_outline > 0.0 ? float((code >> 5) & 15) * 0.25 * u_pixel_ratio : 0.0;
+    } else if (code > 0) {
+        float edgePoints = float((code >> 4) & 15) * 0.25;
+        int stripSide = (code >> 9) & 3;
+        if (stripSide > 0) {
+            strip = true;
+            v_edge_width = -1.0;
+            if (stripSide == 2) {
+                // Inward by the edge's width on the screen: a tile unit inward and along the wall, projected, says
+                // how many points a unit is here. Along the wall bounds it where the top is seen edge-on.
+                vec2 outward = normalize(vec2(a_normal_ed.xy));
+                vec2 along = vec2(-outward.y, outward.x);
+                vec4 here = u_projection_matrix * vec4(posInTile, elevation, 1.0);
+                vec4 inward = u_projection_matrix * vec4(posInTile - outward, elevation, 1.0);
+                vec4 aside = u_projection_matrix * vec4(posInTile + along, elevation, 1.0);
+                vec2 s0 = here.xy / here.w * u_units_to_pixels;
+                float pixelsPerUnit = max(length(inward.xy / inward.w * u_units_to_pixels - s0),
+                                          0.2 * length(aside.xy / aside.w * u_units_to_pixels - s0));
+                posInTile -= outward * (edgePoints / max(pixelsPerUnit, 1e-6));
+            }
+        } else {
+            bool insideWall = (code & 8) != 0;
+            bool piece = (code & 4) != 0;
+            bool roofed = (code & 2) != 0;
+            float along = a_roof.z, wallLength = a_roof.w;
+            v_corners = vec2((code & 1) != 0 ? along : 1e6, (code & 256) != 0 ? wallLength - along : 1e6);
+            // Under a shaped roof the wall's top is not the building's edge: across a gable it would draw a line at
+            // the eaves. Only an extrusion that does not stand on the ground has a line along its bottom.
+            v_top_bottom = vec2(roofed || insideWall ? 1e6 : (t > 0.0 ? 0.0 : height - base),
+                                gradient_base > 0.0 && !piece ? elevation - base : 1e6);
+            v_edge_width = edgePoints * u_pixel_ratio;
+        }
+    }
+
     #ifdef GLOBE
         vec3 spherePos = projectToSphereOffset(posInTile, a_pos);
         gl_Position = interpolateProjectionFor3D(posInTile, spherePos, elevation);
@@ -79,7 +139,7 @@ void main() {
     color += ambientlight;
 
     // Calculate cos(theta), where theta is the angle between surface normal and diffuse light ray
-    vec3 normalForLighting = normal / 16384.0;
+    vec3 normalForLighting = strip ? vec3(0.0, 0.0, 1.0) : normal / 16384.0;
     float directional = clamp(dot(normalForLighting, u_lightpos), 0.0, 1.0);
 
     #ifdef GLOBE
@@ -96,7 +156,7 @@ void main() {
     directional = mix((1.0 - u_lightintensity), max((1.0 - colorvalue + u_lightintensity), 1.0), directional);
 
     // Add gradient along z axis of side surfaces
-    if (normal.z == 0.0) {
+    if (normal.z == 0.0 && !strip) {
         // This avoids another branching statement, but multiplies by a constant of 0.84 if no vertical gradient,
         // and otherwise calculates the gradient based on base + height
         directional *= (
