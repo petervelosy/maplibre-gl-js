@@ -7,11 +7,12 @@ import type {ProjectedCamera} from '../../camera/projected_camera.ts';
 
 /**
  * The Basilical fork's symbols in 3D, as MapLibre Native's fork draws them, in every symbol program
- * (_symbol_3d.vertex.glsl): `symbol-occlusion-opacity`'s two passes.
+ * (_symbol_3d.vertex.glsl): `symbol-occlusion-opacity`'s two passes and `symbol-z-lift`.
  */
 export type Symbol3DUniformsType = {
     'u_occlusion': Uniform1i;
     'u_occlusion_fade': Uniform1f;
+    'u_z_lift': Uniform1f;
 };
 
 export type SymbolIconUniformsType = Symbol3DUniformsType & {
@@ -84,6 +85,7 @@ export type symbolTextAndIconUniformsType = Symbol3DUniformsType & {
 const symbol3DUniforms = (context: Context, locations: UniformLocations): Symbol3DUniformsType => ({
     'u_occlusion': new Uniform1i(context, locations.u_occlusion),
     'u_occlusion_fade': new Uniform1f(context, locations.u_occlusion_fade),
+    'u_z_lift': new Uniform1f(context, locations.u_z_lift),
 });
 
 const symbolIconUniforms = (context: Context, locations: UniformLocations): SymbolIconUniformsType => ({
@@ -196,6 +198,7 @@ const symbolIconUniformValues = (
         // Drawn once, over everything; draw_symbol.ts sets the passes of `symbol-occlusion-opacity`.
         'u_occlusion': 0,
         'u_occlusion_fade': 1,
+        'u_z_lift': 0,
     };
 };
 

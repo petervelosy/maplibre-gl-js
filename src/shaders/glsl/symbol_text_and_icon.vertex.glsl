@@ -57,8 +57,10 @@ void main() {
 
     float ground = u_height_anchor_ground ? get_elevation(a_pos) : 0.0;
     // The height the vertex stands at, and what it is of a symbol on a stem (`symbol-stem-base`, STEM in symbol_bucket.ts).
-    float ele = a_height_offset.x + ground;
     float stem = a_height_offset.y;
+    // And `symbol-z-lift`, a length on the screen, on top.
+    float height = a_height_offset.x + symbolZLift(a_pos + u_translation, ground, stem);
+    float ele = height + ground;
     // A symbol on a stem, and its stem and foot, are sized and hidden by the terrain by the ground under the anchor,
     // as in MapLibre Native's fork, so that the rows of a stem, which stand at different heights, agree.
     float anchor_ele = stem > 0.5 ? ground : ele;
@@ -159,7 +161,7 @@ void main() {
     }
     float gamma_scale = finalPos.w;
     // `symbol-occlusion-opacity`: where it stands among the 3D layers.
-    gl_Position = symbolStandOnStem(finalPos, translated_a_pos, ground, a_height_offset.x, stem);
+    gl_Position = symbolStandOnStem(finalPos, translated_a_pos, ground, height, stem);
 
     v_data0.xy = a_tex / u_texsize;
     v_data0.zw = a_tex / u_texsize_icon;

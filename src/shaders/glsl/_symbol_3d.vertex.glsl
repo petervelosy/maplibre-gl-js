@@ -6,6 +6,18 @@
 // layers wrote into the same depth buffer (draw_symbol.ts).
 uniform bool u_occlusion;
 uniform highp float u_occlusion_fade;
+// `symbol-z-lift` in metres per unit of the symbol's clip-space depth (symbolLiftMetresPerDepth in symbol_elevation.ts).
+uniform highp float u_z_lift;
+
+// `symbol-z-lift`: how much higher than its own height (`symbol-z-offset`) a point symbol stands, in metres, as a length
+// on the screen at the depth of the ground under its anchor, so that a stem is as long on the screen wherever it is. A
+// stem reaches up the whole way; its foot and the stem's bottom row stay at the base (STEM in symbol_bucket.ts).
+highp float symbolZLift(highp vec2 pos, highp float ground, highp float stem) {
+    if (u_z_lift <= 0.0 || (stem > 1.5 && stem < 2.5) || stem > 3.5) {
+        return 0.0;
+    }
+    return u_z_lift * max(projectTileWithElevation(pos, ground).w, 0.0);
+}
 
 // Depths below are in 0..1, as the native fork's are (Metal's clip space), so that its constants hold: GL's -1..1
 // is turned into that and back.

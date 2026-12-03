@@ -11,6 +11,7 @@ import {TextAnchorEnum, type TextAnchor} from '../style/style_layer/variable_tex
 import {translatePosition, warnOnce} from '../util/util.ts';
 import {symbolInstance as symbolInstanceLayout} from '../data/bucket/symbol_attributes.ts';
 import {getCameraMath} from '../camera/camera_math_factory.ts';
+import {symbolLiftMetresPerDepth} from './symbol_elevation.ts';
 
 import type {mat4} from 'gl-matrix';
 import type {FeatureKey, PlacedBox, PlacedCircles} from './collision_index.ts';
@@ -190,6 +191,11 @@ type SymbolPlacementContext = TileLayerParameters & {
     tileID: OverscaledTileID;
     getElevation: GetElevation | undefined;
     simpleProjectionMatrix: mat4;
+    /**
+     * `symbol-z-lift` (the Basilical fork) in metres per unit of a symbol's clip-space depth, for point symbols; 0
+     * without (symbolLiftMetresPerDepth).
+     */
+    liftMetresPerDepth: number;
     /** The symbols already placed in this pass, so that a label in more than one tile is placed only once. */
     seenCrossTileIDs: {[k in string | number]: boolean};
     showCollisionBoxes: boolean;
@@ -512,6 +518,8 @@ export class Placement {
             tileID,
             getElevation,
             simpleProjectionMatrix,
+            liftMetresPerDepth: layout.get('symbol-placement') === 'point' ?
+                symbolLiftMetresPerDepth(this.projectedCamera, layout.get('symbol-z-lift')) : 0,
             seenCrossTileIDs,
             showCollisionBoxes
         };
@@ -538,6 +546,20 @@ export class Placement {
      * Places one symbol of a bucket part: finds where its text and icon fit, records them in the collision index and
      * stores the outcome in {@link Placement.placements}.
      */
+    /**
+     * The height a symbol stands at, in metres: `symbol-height-offset` and the fork's `symbol-z-offset`, and its
+     * `symbol-z-lift` for this view at the depth of the ground under its anchor, as the shader lifts it
+     * (_symbol_3d.vertex.glsl), so that it collides where it is drawn.
+     */
+    private _symbolHeightOffset(context: SymbolPlacementContext, symbolInstance: SymbolInstance): number {
+        if (!context.liftMetresPerDepth) return symbolInstance.heightOffset;
+        const x = symbolInstance.anchorX + context.translationText[0];
+        const y = symbolInstance.anchorY + context.translationText[1];
+        const ground = this.collisionIndex.projectAndGetPerspectiveRatio(x, y, context.unwrappedTileID,
+            context.getElevation ? context.getElevation(x, y) : undefined, context.simpleProjectionMatrix);
+        return symbolInstance.heightOffset + context.liftMetresPerDepth * Math.max(ground.signedDistanceFromCamera, 0);
+    }
+
     private _placeSymbol(context: SymbolPlacementContext, symbolInstance: SymbolInstance, collisionArrays: CollisionArrays, symbolIndex: number): void {
         if (context.seenCrossTileIDs[symbolInstance.crossTileID]) return;
         if (context.holdingForFade) {
@@ -547,7 +569,7 @@ export class Placement {
             return;
         }
 
-        const symbolHeightOffset = symbolInstance.heightOffset;
+        const symbolHeightOffset = this._symbolHeightOffset(context, symbolInstance);
 
         let placeText = false;
         let placeIcon = false;
@@ -780,7 +802,7 @@ export class Placement {
             context.getElevation,
             undefined,
             context.simpleProjectionMatrix,
-            symbolInstance.heightOffset,
+            this._symbolHeightOffset(context, symbolInstance),
             context.heightAnchorGround,
         );
         if (placedFeature?.placeable) {
@@ -832,7 +854,7 @@ export class Placement {
                 const result = this.attemptAnchorPlacement(
                     textAnchorOffset, collisionTextBox, width, height,
                     textBoxScale, context.rotateWithMap, context.pitchWithMap, context.textPixelRatio, context.tileID, context.unwrappedTileID,
-                    context.collisionGroup, overlapMode, symbolInstance, context.bucket, orientation, context.translationText, context.translationIcon, variableIconBox, context.getElevation, context.simpleProjectionMatrix, symbolInstance.heightOffset, context.heightAnchorGround);
+                    context.collisionGroup, overlapMode, symbolInstance, context.bucket, orientation, context.translationText, context.translationIcon, variableIconBox, context.getElevation, context.simpleProjectionMatrix, this._symbolHeightOffset(context, symbolInstance), context.heightAnchorGround);
 
                 if (result) {
                     placedBox = result.placedGlyphBoxes;
@@ -863,7 +885,7 @@ export class Placement {
                 context.getElevation,
                 undefined,
                 context.simpleProjectionMatrix,
-                symbolInstance.heightOffset,
+                this._symbolHeightOffset(context, symbolInstance),
                 context.heightAnchorGround,
             );
             placedBox = {

@@ -27,3 +27,18 @@ export function getSymbolElevation(getElevation: GetElevation | undefined, x: nu
     }
     return getElevation(x, y) + heightOffset;
 }
+
+/**
+ * `symbol-z-lift` (the Basilical fork, as MapLibre Native's fork has it: a length on the screen, in pixels) in metres per
+ * unit of a symbol's clip-space depth: the symbol stands this times its anchor's clip w higher. The projection matrix
+ * takes heights in metres at the centre's scale (`pixelsPerMeter`), so a pixel is that many metres at the centre, whose
+ * w is the camera-to-centre distance, and in proportion to the depth anywhere else. The value does not change when the
+ * centre slides along the line of sight onto the ground at a gesture's end: the zoom changes, and the metres per pixel
+ * and every point's w with it, the other way round. Taken from the zoom alone, a stem grew or shrank on the screen as
+ * the camera came to rest. Shared by the symbol shaders (draw_symbol.ts) and placement, so a symbol collides where it
+ * is drawn.
+ */
+export function symbolLiftMetresPerDepth(camera: {pixelsPerMeter: number; cameraToCenterDistance: number}, liftPixels: number): number {
+    if (!(liftPixels > 0) || !camera.pixelsPerMeter || !camera.cameraToCenterDistance) return 0;
+    return liftPixels / camera.pixelsPerMeter / camera.cameraToCenterDistance;
+}

@@ -11,6 +11,7 @@ import {FrameRenderContext} from '../../render/frame_render_context.ts';
 import {Program} from '../program.ts';
 import {drawSymbols} from './draw_symbol.ts';
 import {DepthMode} from '../depth_mode.ts';
+import {symbolLiftMetresPerDepth} from '../../symbol/symbol_elevation.ts';
 import * as symbolProjection from '../../symbol/projection.ts';
 import {createIdentityMat4f32} from '../../util/util.ts';
 import {createFrameRenderData, createTestCamera} from '../../util/test/util.ts';
@@ -235,9 +236,9 @@ function drawIcons(layout: Record<string, unknown>, data = createFrameRenderData
     const tileId = new OverscaledTileID(16, 0, 16, 0, 0);
     tileId.terrainRttPosMatrix32f = createIdentityMat4f32();
     const programMock = new Program(null, null, null, null, null, null, null, null);
-    const draws: Array<{depthMode: any; occlusion: number; fade: number}> = [];
+    const draws: Array<{depthMode: any; occlusion: number; fade: number; lift: number}> = [];
     vi.mocked(programMock.draw).mockImplementation((_context, _mode, depthMode, _stencil, _color, _cull, uniformValues: any) => {
-        draws.push({depthMode, occlusion: uniformValues['u_occlusion'], fade: uniformValues['u_occlusion_fade']});
+        draws.push({depthMode, occlusion: uniformValues['u_occlusion'], fade: uniformValues['u_occlusion_fade'], lift: uniformValues['u_z_lift']});
     });
     vi.spyOn(frameRenderContext, 'useProgram').mockReturnValue(programMock);
     const bucketMock = new SymbolBucket(null);
@@ -282,5 +283,15 @@ describe('symbol-occlusion-opacity', () => {
         const {draws} = drawIcons({'icon-image': 'pin', 'symbol-occlusion-opacity': 0.3}, {...createFrameRenderData(), isRenderingGlobe: true});
         expect(draws).toHaveLength(1);
         expect(draws[0]).toMatchObject({occlusion: 0, fade: 1});
+    });
+});
+
+describe('symbol-z-lift', () => {
+    test('reaches the shaders in metres per unit of a symbol\'s depth, for point symbols', () => {
+        const {draws, frameRenderContext} = drawIcons({'icon-image': 'pin', 'symbol-z-lift': 40});
+        expect(draws[0].lift).toBeGreaterThan(0);
+        expect(draws[0].lift).toBeCloseTo(symbolLiftMetresPerDepth(frameRenderContext.projectedCamera, 40), 12);
+        expect(drawIcons({'icon-image': 'pin'}).draws[0].lift).toBe(0);
+        expect(drawIcons({'icon-image': 'pin', 'symbol-z-lift': 40, 'symbol-placement': 'line'}).draws[0].lift).toBe(0);
     });
 });

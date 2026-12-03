@@ -12,6 +12,7 @@ import {fastInvertTransformMat4} from '../../util/fast_maths.ts';
 import {getAnchorAlignment, WritingMode} from '../../symbol/shaping.ts';
 import {getGlCoordMatrix, getPerspectiveRatio, getPitchedLabelPlaneMatrix, hideGlyphs, projectWithMatrix, projectTileCoordinatesToClipSpace, projectTileCoordinatesToLabelPlane, type SymbolProjectionContext, updateLineLabels, elevationAt} from '../../symbol/projection.ts';
 import {translatePosition} from '../../util/util.ts';
+import {symbolLiftMetresPerDepth} from '../../symbol/symbol_elevation.ts';
 import ONE_EM from '../../symbol/one_em.ts';
 import {
     type SymbolIconUniformsType,
@@ -485,6 +486,9 @@ function drawLayerSymbols(
         {fade: 1, depthMode: new DepthMode(gl.LEQUAL, DepthMode.ReadWrite, frameRenderContext.depthRangeFor3D)}
     ] : [{fade: 1, depthMode}];
     const occluded = passes.length > 1;
+    // `symbol-z-lift`: a point symbol stands that much higher, a length on the screen turned into metres for this
+    // view, as placement lifts it (symbolLiftMetresPerDepth).
+    const zLift = layer.layout.get('symbol-placement') === 'point' ? symbolLiftMetresPerDepth(projectedCamera, layer.layout.get('symbol-z-lift')) : 0;
 
     for (const segmentState of tileRenderState) {
         const state = segmentState.state;
@@ -504,6 +508,7 @@ function drawLayerSymbols(
             const uniformValues = state.uniformValues;
             uniformValues['u_occlusion'] = +occluded;
             uniformValues['u_occlusion_fade'] = pass.fade;
+            uniformValues['u_z_lift'] = zLift;
             if (isHalo) {
                 uniformValues['u_is_halo'] = 1;
                 if (twoPassHalo){

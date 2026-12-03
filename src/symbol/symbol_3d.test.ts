@@ -15,6 +15,10 @@ import {createGlyphMap} from '../../test/unit/lib/create_symbol_layer.ts';
 import {CrossTileSymbolIndex} from './cross_tile_symbol_index.ts';
 import {Placement} from './placement.ts';
 import {performSymbolLayout} from './symbol_layout.ts';
+import {symbolLiftMetresPerDepth} from './symbol_elevation.ts';
+import {projectCamera} from '../camera/project_camera.ts';
+import {moveCenterToElevation} from '../camera/camera_updates.ts';
+import {getCameraMath} from '../camera/camera_math_factory.ts';
 
 import type {BucketParameters, IndexedFeature} from '../data/bucket.ts';
 import type {EvaluationParameters} from '../style/evaluation_parameters.ts';
@@ -272,5 +276,59 @@ describe('symbol-stem-base', () => {
     test('is for point symbols only', () => {
         const {bucket} = pinTile([{x: 0, y: 1000, line: true}], {...stems, 'symbol-placement': 'line'});
         expect(bucket.hasStems).toBe(false);
+    });
+});
+
+describe('symbol-z-lift', () => {
+    test('is a length on the screen in metres per unit of a symbol\'s depth: a pixel is 1 / pixelsPerMeter metres at the centre', () => {
+        const {projectedCamera} = createTestCamera({width: 512, height: 512, center: [16.37, 48.21], zoom: 16, pitch: 60});
+        expect(symbolLiftMetresPerDepth(projectedCamera, 40)).toBeCloseTo(40 / projectedCamera.pixelsPerMeter / projectedCamera.cameraToCenterDistance, 12);
+        expect(symbolLiftMetresPerDepth(projectedCamera, 40) * projectedCamera.cameraToCenterDistance).toBeCloseTo(40 / projectedCamera.pixelsPerMeter, 9);
+        expect(symbolLiftMetresPerDepth(projectedCamera, 0)).toBe(0);
+    });
+
+    // Ported from the native fork's TerrainCamera.AStemKeepsItsLengthWhenAGestureEnds. A pin's stem is `symbol-z-lift`
+    // long on the screen, turned into metres for the view. The centre moved onto the ground at a gesture's end changes
+    // the zoom without moving the camera; turned into metres by the zoom alone, the stem then grew or shrank on the
+    // screen as the camera came to rest. Per unit of the symbol's depth it is the same before and after.
+    test('a stem keeps its length when the centre moves onto the ground with the camera where it is', () => {
+        const {state, context} = createTestCamera({width: 512, height: 512, center: [11.4041, 47.27], zoom: 14, pitch: 60});
+        // A pin on the slope a little ahead of the centre, 600 m up.
+        const pin = new OverscaledTileID(14, 0, 14, 8711, 5744).toUnwrapped();
+        const stemMetres = (view: typeof state) => {
+            const camera = projectCamera(view, context);
+            const clip = getCameraMath(camera).projectTileCoordinates(camera, 500, 3000, pin, 600);
+            return symbolLiftMetresPerDepth(camera, 40) * clip.signedDistanceFromCamera;
+        };
+        const zoomOnly = (view: typeof state) => 40 / projectCamera(view, context).pixelsPerMeter;
+
+        const moved = moveCenterToElevation(state, context, 900);
+        expect(moved.zoom).not.toBeCloseTo(state.zoom, 2);
+        expect(stemMetres(state)).toBeGreaterThan(0);
+        expect(Math.abs(stemMetres(moved) - stemMetres(state))).toBeLessThan(stemMetres(state) * 0.005);
+        // The zoom alone would have changed it: the centre did move.
+        expect(Math.abs(zoomOnly(moved) - zoomOnly(state))).toBeGreaterThan(zoomOnly(state) * 0.05);
+    });
+
+    test('a lifted symbol collides where it is drawn: as high as the same height in metres', () => {
+        const camera = {pitch: 60};
+        const {projectedCamera} = createTestCamera({width: 512, height: 512, center: [0, 0], zoom: 16, ...camera});
+        const lifted = pinTile([{x: 0, y: 0}], {'symbol-z-lift': 40});
+        const [liftedBox] = place(lifted.tile, lifted.layer, camera).placed;
+        // The pin stands at the view's centre, on the ground: its depth is the camera's distance to the centre.
+        const metres = symbolLiftMetresPerDepth(projectedCamera, 40) * projectedCamera.cameraToCenterDistance;
+        const standing = pinTile([{x: 0, y: 0}], {'symbol-z-offset': metres});
+        const [standingBox] = place(standing.tile, standing.layer, camera).placed;
+        const ground = pinTile([{x: 0, y: 0}], {});
+        const [groundBox] = place(ground.tile, ground.layer, camera).placed;
+
+        for (let i = 0; i < 4; i++) expect(liftedBox[i]).toBeCloseTo(standingBox[i], 2);
+        expect(groundBox[1] - liftedBox[1]).toBeGreaterThan(10);
+    });
+
+    test('is for point symbols only', () => {
+        const lifted = pinTile([{x: 0, y: 1000, line: true}], {'symbol-z-lift': 40, 'symbol-placement': 'line'});
+        const ground = pinTile([{x: 0, y: 1000, line: true}], {'symbol-placement': 'line'});
+        expect(place(lifted.tile, lifted.layer).placed).toEqual(place(ground.tile, ground.layer).placed);
     });
 });
