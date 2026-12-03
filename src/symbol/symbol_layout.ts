@@ -532,7 +532,12 @@ function addSymbol(bucket: SymbolBucket,
     hasPromoteId: boolean) {
 
     const lineArray = bucket.addToLineVertexArray(anchor, line);
-    const elevation = layer.layout.get('symbol-height-offset').evaluate(feature, {}, canonical);
+    // `symbol-z-offset` (the Basilical fork, as MapLibre Native's fork has it): a point-placed symbol stands that many
+    // metres higher, a building's pin on its roof rather than at its foot. It travels with `symbol-height-offset`,
+    // which already lifts the symbol in the shaders and places its collision boxes where it is drawn. Symbols placed
+    // along lines ignore it.
+    const zOffset = layer.layout.get('symbol-placement') === 'point' ? layer.layout.get('symbol-z-offset').evaluate(feature, {}, canonical) : 0;
+    const elevation = layer.layout.get('symbol-height-offset').evaluate(feature, {}, canonical) + Math.max(0, zOffset);
     if (elevation > bucket.maxHeightOffset) {
         bucket.maxHeightOffset = elevation;
     }

@@ -530,8 +530,10 @@ export class TileManager extends Evented<SourceEventType> {
             const symbolLayer = layer as SymbolStyleLayer;
             if (!symbolLayer.layout) continue;
             const heightOffset = symbolLayer.layout.get('symbol-height-offset');
-            maxElevation = Math.max(maxElevation, heightOffset.constantOr(0));
-            if (heightOffset.isConstant()) continue;
+            // The fork's `symbol-z-offset` lifts a symbol on top of `symbol-height-offset` (symbol_layout.ts).
+            const zOffset = symbolLayer.layout.get('symbol-z-offset');
+            maxElevation = Math.max(maxElevation, heightOffset.constantOr(0) + Math.max(0, zOffset.constantOr(0)));
+            if (heightOffset.isConstant() && zOffset.isConstant()) continue;
             for (const tile of tiles) {
                 const bucket = tile.getBucket(layer) as SymbolBucket;
                 if (bucket && bucket.maxHeightOffset > maxElevation) {
