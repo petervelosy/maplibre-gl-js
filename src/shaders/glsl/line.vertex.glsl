@@ -18,6 +18,8 @@ out float v_gamma_scale;
 out highp float v_linesofar;
 // line-terrain-alignment: surface. 0 where the terrain hides the line.
 out float v_surface_visibility;
+// line-terrain-alignment: surface. The point's place in its tile, where the fragment shader clips the line.
+out vec2 v_tile_pos;
 #ifdef GLOBE
 out float v_depth;
 #endif
@@ -86,6 +88,7 @@ void main() {
     v_depth = gl_Position.z / gl_Position.w;
     #endif
     v_surface_visibility = 1.0;
+    v_tile_pos = vec2(4096.0);
 
     // calculate how much the perspective view squishes or stretches the extrude
     // Nested #ifdef: the shader minifier keeps the line break after #ifdef, #else and #endif only.
@@ -128,6 +131,8 @@ void main() {
         float clearance = clamp(6.0 / max(pixelsPerMetre, 0.03), 30.0, 200.0);
         vec4 lifted = projectTileWithElevation(at, ele + clearance);
         v_surface_visibility = depthOpacity(vec3(centreNDC, lifted.z / lifted.w));
+        // Both sides of the line share their point's place, so a piece is clipped where its middle leaves the tile.
+        v_tile_pos = at;
     #else
         v_gamma_scale = 1.0; // not needed, because this is done automatically via the mesh
     #endif

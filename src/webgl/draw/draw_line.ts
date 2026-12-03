@@ -1,3 +1,4 @@
+import {StencilMode} from '../stencil_mode.ts';
 import {DepthMode} from '../depth_mode.ts';
 import {CullFaceMode} from '../cull_face_mode.ts';
 import {Texture} from '../texture.ts';
@@ -245,7 +246,10 @@ function drawLineTiles(
             uniformValues = lineUniformValues(projectedCamera, tile, layer, pixelRatio);
         }
 
-        const stencil = frameRenderContext.stencilModeForClipping(coord);
+        // A line on the terrain surface is not clipped by its tile's mask, which lies on the ground as the mesh draws
+        // it and not where the line stands: the stencil threw pieces of routes away, more as the elevation loaded. Its
+        // fragment shader clips it to the tile instead, so the buffer a line runs on past its tile is not drawn twice.
+        const stencil = onSurface ? StencilMode.disabled : frameRenderContext.stencilModeForClipping(coord);
 
         program.draw(context, gl.TRIANGLES, depthMode,
             stencil, colorMode, CullFaceMode.disabled, uniformValues, terrainData, projectionData,
