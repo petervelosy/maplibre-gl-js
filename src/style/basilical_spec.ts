@@ -1,0 +1,303 @@
+/**
+ * The style properties of the Basilical Heritage fork, as the MapLibre Native fork defines them (its
+ * scripts/style-spec-reference/v8.json): one style draws the same in the apps and on the web. Added to the spec this
+ * package imports before anything reads it -- the generated property files import this first -- so they are
+ * generated, evaluated and validated as the spec's own.
+ */
+/* eslint-disable @stylistic/quotes, @stylistic/quote-props */
+import {latest} from '@maplibre/maplibre-gl-style-spec';
+
+export const basilicalSpec: Record<string, Record<string, unknown>> = {
+    "layout_fill-extrusion": {
+        "fill-extrusion-roof-shape": {
+            "type": "enum",
+            "values": {
+                "flat": {
+                    "doc": "A flat top (the default)."
+                },
+                "gabled": {
+                    "doc": "Two sloped faces meeting at a ridge along the footprint's long axis, with triangular gable walls."
+                },
+                "hipped": {
+                    "doc": "Four sloped faces: like gabled but the ridge ends are sloped too."
+                },
+                "half-hipped": {
+                    "doc": "Gabled with the top of each gable clipped by a small hip."
+                },
+                "pyramidal": {
+                    "doc": "Faces sloping from every edge to one apex over the centre."
+                },
+                "dome": {
+                    "doc": "A rounded dome over the centre."
+                },
+                "onion": {
+                    "doc": "An onion-shaped dome ending in a point."
+                },
+                "cone": {
+                    "doc": "Like pyramidal; intended for round footprints."
+                },
+                "skillion": {
+                    "doc": "One single sloped face."
+                },
+                "gambrel": {
+                    "doc": "Gabled with two slopes on each side (barn roof)."
+                },
+                "mansard": {
+                    "doc": "Hipped with two slopes on each side."
+                },
+                "round": {
+                    "doc": "A half-cylinder along the footprint's long axis."
+                },
+                "gabled_height_moved": {
+                    "doc": "Gabled, the front face (towards the direction) reaching half the height and a wall along the ridge up to the back face."
+                },
+                "saltbox": {
+                    "doc": "Gabled with the ridge 0.7 of the way to the back: the front face runs down to the eaves, the back face stops higher."
+                },
+                "side_hipped": {
+                    "doc": "Half of a hipped roof: the ridge along the direction, a gable at the back and a hip on the side the direction points to."
+                },
+                "side_half-hipped": {
+                    "doc": "Half of a half-hipped roof: the ridge along the direction, a gable at the back and a clipped gable on the side the direction points to."
+                },
+                "hipped-and-gabled": {
+                    "doc": "Hipped up to half its height, with a small gable above each hip (a Dutch gable)."
+                },
+                "bellcast_gable": {
+                    "doc": "Gabled, each face flattening to half its pitch near the eaves."
+                },
+                "crosspitched": {
+                    "doc": "Two gabled roofs crossing at right angles: a gable on every side."
+                },
+                "sawtooth": {
+                    "doc": "A row of teeth with ridges along the long axis, each sloping down towards the direction."
+                },
+                "butterfly": {
+                    "doc": "Two faces sloping down to a valley along the footprint's long axis."
+                },
+                "concave": {
+                    "doc": "Like skillion, the slope a concave curve: steep at the high side, level at the low side."
+                },
+                "many": {
+                    "doc": "The roof is modelled in building parts: a flat top."
+                },
+                "tree": {
+                    "doc": "A tree's round crown, as wide as the footprint and the roof height tall, on the extrusion's height; no walls."
+                },
+                "tree-conifer": {
+                    "doc": "A conifer's crown in whorls narrowing to a point; no walls."
+                },
+                "tree-pine": {
+                    "doc": "A pine's crown, broad and flat-topped; no walls."
+                }
+            },
+            "default": "flat",
+            "doc": "Shape of the roof drawn on top of the extrusion, after the OpenStreetMap Simple 3D Buildings `roof:shape` values. The roof rises above `fill-extrusion-height`.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
+        "fill-extrusion-roof-height": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "units": "meters",
+            "doc": "Height of the roof above `fill-extrusion-height`. 0 (the default) picks a plausible height for the shape and footprint.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
+        "fill-extrusion-roof-direction": {
+            "type": "number",
+            "default": -1,
+            "units": "degrees",
+            "doc": "Compass direction (0 = north, 90 = east) the roof slopes down towards (skillion, concave), that its ridge runs along (side_hipped, side_half-hipped) or that its ridge runs across (the others: the side its main face looks to), after OpenStreetMap `roof:direction`. Negative (the default) derives the direction from the footprint's longest edge.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
+        "fill-extrusion-edge-width": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 31,
+            "units": "pixels",
+            "doc": "Width of a darker edge drawn along the outline of each extrusion: at its corners and along the top (and the bottom, where it stands on something) of every wall, and just inside the edge of its top. Constant on screen at any zoom and pitch, so buildings that touch read as separate buildings. A corner is only edged where the outline turns by more than 30 degrees, so curved walls drawn as many short segments stay smooth. 0 (the default) draws no edge.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
+        "fill-extrusion-walls": {
+            "type": "number",
+            "default": 1,
+            "minimum": 0,
+            "maximum": 1,
+            "doc": "1 (the default) draws the extrusion's walls; 0 draws only its top or roof, seen from above and from below, as a roof open at the sides is (OSM `wall=no`).",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
+        "fill-extrusion-edge-group": {
+            "type": "number",
+            "default": 0,
+            "doc": "Extrusions that share a non-zero group are one building in pieces (OpenStreetMap `building:part`s): where two of them touch side by side, `fill-extrusion-edge-width` draws no edge between them, so a building modelled in parts reads as one building. An extrusion overlapping another of its group (an outline and its parts) keeps its outside edge. 0 (the default) belongs to no group.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
+        "fill-extrusion-terrain-alignment": {
+            "type": "enum",
+            "values": {
+                "level": {
+                    "doc": "The extrusion is raised by the terrain elevation at the centre of its footprint, and its top is level (the default): a building, whose roof stays level on a slope."
+                },
+                "ground": {
+                    "doc": "Every point of the extrusion stands on the terrain under it, and its top follows the slope by the same height: for walls and ruins that run up and down a hillside. Long edges are divided into pieces of about 8 metres so the base follows the ground between corners."
+                }
+            },
+            "default": "level",
+            "doc": "How an extrusion stands on 3D terrain. Either way its foot stands on the ground under each corner, with a basement below that, so no side of it hangs in the air. No effect without terrain.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        }
+    },
+    "layout_line": {
+        "line-terrain-alignment": {
+            "type": "enum",
+            "values": {
+                "drape": {
+                    "doc": "The line is drawn into the map image that is laid over the terrain, as every other line (the default). On a steep slope the image is stretched, and the line with it."
+                },
+                "surface": {
+                    "doc": "The line is drawn in 3D on the terrain surface: each point stands on the ground under it, the line keeps its width on the screen whatever the slope, and the terrain in front of it hides it. For lines with a point every few metres along the ground, such as contour lines; a line whose points are far apart cuts through the ground between them. Solid lines only: a dashed, gradient or pattern line is draped."
+                }
+            },
+            "default": "drape",
+            "doc": "How a line is drawn on 3D terrain. No effect without terrain.",
+            "expression": {
+                "interpolated": false,
+                "parameters": []
+            },
+            "property-type": "constant"
+        }
+    },
+    "layout_symbol": {
+        "symbol-z-lift": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "units": "pixels",
+            "doc": "A point-placed symbol stands this much higher than `symbol-z-offset` puts it, as a length on the screen: converted to metres at the current zoom, frame by frame, so that it is the same at every zoom, as the symbol's own size is. A stem (`symbol-stem-base`) reaches up the whole way. The symbol is placed and collides where it is drawn.",
+            "expression": {
+                "interpolated": true,
+                "parameters": [
+                    "zoom"
+                ]
+            },
+            "property-type": "data-constant"
+        },
+        "symbol-occlusion-opacity": {
+            "type": "number",
+            "default": 1,
+            "minimum": 0,
+            "maximum": 1,
+            "doc": "Below 1, the layer's symbols take their place in 3D: where an extrusion (or anything else that writes depth) stands in front of a symbol, that part of it is drawn at this opacity only, so a pin behind a building reads as behind it. The symbol is drawn at the depth of its anchor (lifted by `symbol-z-offset`); the part of a label below its anchor on screen at the depth of the ground there. 1 (the default) draws symbols over everything, as before.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom"
+                ]
+            },
+            "property-type": "data-constant"
+        },
+        "symbol-stem-base": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "units": "meters",
+            "doc": "Set, a point-placed symbol lifted by `symbol-z-offset` stands on a stem: a line from this height, metres above the ground, up to the symbol, ending in a foot at this height. The stem is the style image `symbol-stem`, stretched along it at its own width; the foot is the style image `symbol-stem-foot`, centred where the stem begins. Both are drawn with the symbol, placed and faded with it, and take their place among the 3D layers as `symbol-occlusion-opacity` says, while the symbol itself and its text are drawn in front of everything. Unset, there is no stem.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
+        "symbol-z-offset": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "units": "meters",
+            "doc": "Height above the ground at which a point-placed symbol stands, in metres: a building's pin on its roof rather than at its foot. The symbol is drawn and collides where its anchor lifted by this much appears on screen, and stays upright. Symbols placed along lines ignore it.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        }
+    },
+    "paint_fill-extrusion": {
+        "fill-extrusion-mask": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "doc": "Before any later layer is drawn, write this layer's footprints into the depth buffer as flat boxes this much taller than `fill-extrusion-height` (0.5 = half again as tall), so that extrusions drawn after it cannot appear inside them. 0, the default, writes no such mask. Use it where another source draws the same buildings as plain boxes and those boxes would otherwise stand inside the roofs this layer draws.",
+            "transition": false,
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom"
+                ]
+            },
+            "property-type": "data-constant"
+        }
+    }
+};
+
+for (const [group, properties] of Object.entries(basilicalSpec)) {
+    const spec = latest[group as keyof typeof latest] as unknown as Record<string, unknown>;
+    for (const [name, property] of Object.entries(properties)) {
+        if (!(name in spec)) spec[name] = property;
+    }
+}

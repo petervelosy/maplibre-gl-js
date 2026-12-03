@@ -2,6 +2,8 @@
 
 import * as fs from 'fs';
 import {latest, type StylePropertySpecification} from '@maplibre/maplibre-gl-style-spec';
+// The fork's own properties (src/style/basilical_spec.ts), generated as the spec's own.
+import '../src/style/basilical_spec.ts';
 
 /**
  * Which kind of value a property holds, and so which `Property` class implements it.
@@ -266,6 +268,8 @@ function emitHeader(propertiesPath: string): string {
 /* eslint-disable */
 
 import {latest as styleSpec} from '@maplibre/maplibre-gl-style-spec';
+// The fork's own properties, added to the spec before anything below reads it.
+import '${propertiesPath.replace(/properties\.ts$/, 'basilical_spec.ts')}';
 
 import {
     Properties,
