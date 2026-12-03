@@ -29,7 +29,7 @@ import type {FillExtrusionStyleLayer} from '../../style/style_layer/fill_extrusi
 import type {Context} from '../../webgl/context.ts';
 import type {IndexBuffer} from '../../webgl/index_buffer.ts';
 import type {VertexBuffer} from '../../webgl/vertex_buffer.ts';
-import type Point from '@mapbox/point-geometry';
+import Point from '@mapbox/point-geometry';
 import type {FeatureStates} from '../../source/source_state.ts';
 import type {ImagePosition} from '../../render/image_atlas.ts';
 import type {SubdivisionGranularitySetting} from '../../render/subdivision_granularity_settings.ts';
@@ -95,7 +95,36 @@ type EdgeContext = {
     piece: boolean;
     /** A shaped roof or another piece stands on it: no line along its top, and no top strip. */
     roofed: boolean;
+    /** Its ring was densified (`fill-extrusion-terrain-alignment: ground`): its walls are pieces of the walls mapped. */
+    terrainAligned?: boolean;
 };
+
+/**
+ * The centroid that marks a vertex of a `fill-extrusion-terrain-alignment: ground` extrusion: the shader then raises it
+ * by the elevation under the vertex itself rather than under the centroid.
+ */
+const TERRAIN_ALIGNED_CENTROID = -32768;
+
+/** The rings with a vertex at least every `step` tile units along each edge, rounded to whole units, as native does. */
+function densify(polygon: Point[][], step: number): Point[][] {
+    return polygon.map((ring) => {
+        const out: Point[] = [];
+        for (let i = 0; i < ring.length; i++) {
+            out.push(ring[i]);
+            if (i + 1 === ring.length) break;
+            const a = ring[i], b = ring[i + 1];
+            const dx = b.x - a.x, dy = b.y - a.y;
+            const pieces = Math.ceil(Math.hypot(dx, dy) / step);
+            for (let k = 1; k < pieces; k++) {
+                const q = new Point(Math.round(a.x + dx * k / pieces), Math.round(a.y + dy * k / pieces));
+                // Rounding to whole tile units can land a point on its neighbour: a zero-length wall has no normal.
+                if (q.equals(out[out.length - 1]) || q.equals(b)) continue;
+                out.push(q);
+            }
+        }
+        return out;
+    });
+}
 
 type CentroidAccumulator = {
     x: number;
@@ -133,6 +162,8 @@ export class FillExtrusionBucket implements Bucket {
     pieces: Set<number> = new Set();
     /** Pieces another piece of their building stands on: their top is a seam. */
     capped: Set<number> = new Set();
+    /** Per piece of a building of several: the building's centroid, which all its pieces are raised by on terrain. */
+    buildingCentroids: Map<number, Point> = new Map();
 
     constructor(options: BucketParameters<FillExtrusionStyleLayer>) {
         this.zoom = options.zoom;
@@ -242,6 +273,12 @@ export class FillExtrusionBucket implements Bucket {
                 }
             }
             for (const i of ids) this.pieces.add(i);
+            // The building's centroid: the average of its pieces' vertices, as a polygon's is of its own. On terrain
+            // every piece is raised by the ground under it, so the parts of one building stay on one level.
+            let sx = 0, sy = 0;
+            for (const w of walls) { sx += w.a.x; sy += w.a.y; }
+            const c = new Point(Math.floor(sx / walls.length), Math.floor(sy / walls.length));
+            for (const i of ids) this.buildingCentroids.set(i, c);
             const grid = new Map<string, number[]>();
             const cellsOf = (w: Wall, visit: (key: string) => void) => {
                 const x0 = Math.floor(Math.min(w.a.x, w.b.x) / cell) - 1, x1 = Math.floor(Math.max(w.a.x, w.b.x) / cell) + 1;
@@ -332,7 +369,10 @@ export class FillExtrusionBucket implements Bucket {
         const shape = layout.get('fill-extrusion-roof-shape').evaluate(feature, {}, canonical);
         const walls = layout.get('fill-extrusion-walls').evaluate(feature, {}, canonical) >= 0.5;
         const edgeWidth = layout.get('fill-extrusion-edge-width').evaluate(feature, {}, canonical);
-        for (const polygon of classifyRings(geometry, EARCUT_MAX_RINGS)) {
+        // `fill-extrusion-terrain-alignment: ground`: a wall or a ruin running up and down a hillside stands on the
+        // ground at every vertex, its top following the slope.
+        const terrainAligned = layout.get('fill-extrusion-terrain-alignment').evaluate(feature, {}, canonical) === 'ground';
+        for (let polygon of classifyRings(geometry, EARCUT_MAX_RINGS)) {
             // A shaped roof replaces the flat top; a footprint with a hole keeps a flat top, or the roof would
             // span the courtyard.
             let roof: RoofMesh | undefined;
@@ -345,18 +385,24 @@ export class FillExtrusionBucket implements Bucket {
                 if (roof && !walls) openSides(roof);
                 if (roof && !roof.triangles.length) roof = undefined;
             }
+            // Terrain-aligned walls and tops get a vertex about every 8 m, after the roof is shaped on the footprint as
+            // mapped, so the foot follows the ground between the corners.
+            if (terrainAligned) polygon = densify(polygon, 8 / metersPerTileUnit(canonical));
             // Compute polygon centroid to calculate elevation in GPU
             const centroid: CentroidAccumulator = {x: 0, y: 0, sampleCount: 0};
             const oldVertexCount = this.layoutVertexArray.length;
             const edge: EdgeContext = {width: edgeWidth, inside: this.insideWalls.get(index) ?? [], piece: this.pieces.has(index),
-                roofed: Boolean(roof) || this.capped.has(index)};
+                roofed: Boolean(roof) || this.capped.has(index), terrainAligned};
             this.processPolygon(centroid, canonical, feature, polygon, subdivisionGranularity, walls, !roof && walls, edge);
             if (roof) this.addRoof(roof, walls, edge);
 
             const addedVertices = this.layoutVertexArray.length - oldVertexCount;
 
-            const centroidX = Math.floor(centroid.x / centroid.sampleCount);
-            const centroidY = Math.floor(centroid.y / centroid.sampleCount);
+            // The centroid the extrusion is raised by: its own, its building's for a piece of one, and for a
+            // terrain-aligned one the mark that tells the shader to take the ground under each vertex instead.
+            const building = this.buildingCentroids.get(index);
+            const centroidX = terrainAligned ? TERRAIN_ALIGNED_CENTROID : building ? building.x : Math.floor(centroid.x / centroid.sampleCount);
+            const centroidY = terrainAligned ? TERRAIN_ALIGNED_CENTROID : building ? building.y : Math.floor(centroid.y / centroid.sampleCount);
 
             for (let i = 0; i < addedVertices; i++) {
                 this.centroidVertexArray.emplaceBack(
@@ -540,8 +586,19 @@ export class FillExtrusionBucket implements Bucket {
         const edged = edge && edgeQuarters(edge.width) > 0;
         const closed = geometry.length > 2 && geometry[0].equals(geometry[geometry.length - 1]);
         const n = closed ? geometry.length - 1 : geometry.length;
-        const isInside = (a: Point, b: Point) => edge.inside.some(([x0, y0, x1, y1]) =>
-            (x0 === a.x && y0 === a.y && x1 === b.x && y1 === b.y) || (x0 === b.x && y0 === b.y && x1 === a.x && y1 === a.y));
+        const isInside = (a: Point, b: Point) => edge.inside.some(([x0, y0, x1, y1]) => {
+            if ((x0 === a.x && y0 === a.y && x1 === b.x && y1 === b.y) || (x0 === b.x && y0 === b.y && x1 === a.x && y1 === a.y)) return true;
+            // A terrain-aligned ring is densified: its edges are pieces of the walls it was cut from, give or take
+            // the rounding of the new points to whole tile units.
+            if (!edge.terrainAligned) return false;
+            const wx = x1 - x0, wy = y1 - y0, l = Math.hypot(wx, wy);
+            if (l === 0) return false;
+            const onWall = (p: Point) => {
+                const t = ((p.x - x0) * wx + (p.y - y0) * wy) / l;
+                return Math.abs((p.x - x0) * wy - (p.y - y0) * wx) / l <= 1 && t >= -0.5 && t <= l + 0.5;
+            };
+            return onWall(a) && onWall(b);
+        });
         const isCorner = (i: number) => {
             if (!edged || n < 3) return false;
             const p = geometry[i % n], prev = geometry[(i + n - 1) % n], next = geometry[(i + 1) % n];
@@ -633,4 +690,4 @@ function accumulatePointsToCentroid(centroid: CentroidAccumulator, geometry: Poi
 }
 
 // The pieces' seams are worked out and used on the worker; the main thread draws what they made.
-register('FillExtrusionBucket', FillExtrusionBucket, {omit: ['layers', 'features', 'insideWalls', 'pieces', 'capped']});
+register('FillExtrusionBucket', FillExtrusionBucket, {omit: ['layers', 'features', 'insideWalls', 'pieces', 'capped', 'buildingCentroids']});

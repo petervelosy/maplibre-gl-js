@@ -55,21 +55,20 @@ void main() {
     float gradient_base = max(0.0, base);
     float gradient_height = max(0.0, height);
 
+    // Raised by the terrain under the building's centroid, so its roof stays level on a slope. Its foot stands on the
+    // ground under each of its own corners, with a basement below that, so no wall hangs in the air on the downhill
+    // side however long it is; a part with a base of its own sits level on its building. A wall or a ruin
+    // (`fill-extrusion-terrain-alignment: ground`, the centroid -32768) stands on the ground at every vertex, its top
+    // following the slope too. As MapLibre Native's fork does.
     #ifdef TERRAIN3D
-	    // Raise the "ceiling" of elements by the elevation of the centroid, in meters.
-        float height_terrain3d_offset = get_elevation(a_centroid);
-        // To avoid having buildings "hang above a slope", create a "basement"
-        // by lowering the "floor" of ground-level (and below) elements.
-        // This is in addition to the elevation of the centroid, in meters.
-        float base_terrain3d_offset = height_terrain3d_offset - (base > 0.0 ? 0.0 : 10.0);
+        float ground = get_elevation(a_pos);
+        float ele = a_centroid.x == -32768.0 ? ground : get_elevation(a_centroid);
+        base = base > 0.0 ? base + ele : ground - 10.0;
+        height = max(0.0, height) + ele;
     #else
-        float height_terrain3d_offset = 0.0;
-        float base_terrain3d_offset = 0.0;
+        base = max(0.0, base);
+        height = max(0.0, height);
     #endif
-    // Sub-terranian "floors and ceilings" are clamped to ground-level.
-    // 3D Terrain offsets, if applicable, are applied on the result.
-    base = max(0.0, base) + base_terrain3d_offset;
-    height = max(0.0, height) + height_terrain3d_offset;
 
     float t = float(a_normal_ed.x & 1);
     float elevation = t > 0.0 ? height + a_roof.x / 100.0 : base;
