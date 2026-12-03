@@ -11,7 +11,7 @@ import {TextAnchorEnum, type TextAnchor} from '../style/style_layer/variable_tex
 import {translatePosition, warnOnce} from '../util/util.ts';
 import {symbolInstance as symbolInstanceLayout} from '../data/bucket/symbol_attributes.ts';
 import {getCameraMath} from '../camera/camera_math_factory.ts';
-import {symbolLiftMetresPerDepth} from './symbol_elevation.ts';
+import {getSymbolElevation, symbolLiftMetresPerDepth} from './symbol_elevation.ts';
 
 import type {mat4} from 'gl-matrix';
 import type {FeatureKey, PlacedBox, PlacedCircles} from './collision_index.ts';
@@ -203,6 +203,11 @@ type SymbolPlacementContext = TileLayerParameters & {
      * (`SymbolInstance.identity`), as x, y pairs; for `symbol-min-distance`.
      */
     placedByIdentity: Map<number, number[]> | null;
+    /**
+     * Whether the layer sets `symbol-local-minzoom` or `text-local-minzoom` (the Basilical fork), so that each
+     * symbol's local zoom is worked out (`Placement._localZoom`).
+     */
+    localZoomOn: boolean;
     /** The symbols already placed in this pass, so that a label in more than one tile is placed only once. */
     seenCrossTileIDs: {[k in string | number]: boolean};
     showCollisionBoxes: boolean;
@@ -227,6 +232,17 @@ type OpacityInputs = {
     /** True for every symbol whose label another bucket is drawing. */
     duplicates: boolean[];
 };
+
+/**
+ * `symbol-local-minzoom` (the Basilical fork): the local zoom of a point at `signedDistanceFromCamera` (its clip w,
+ * the depth along the view) for a camera at `zoom` that is `cameraToCenterDistance` from the centre of the screen,
+ * in the same units: `zoom + log2(cameraToCenterDistance / signedDistanceFromCamera)`. The centre's own zoom at the
+ * centre's distance, one lower at twice it. -Infinity at or behind the camera.
+ */
+export function localZoomAt(zoom: number, cameraToCenterDistance: number, signedDistanceFromCamera: number): number {
+    if (!(signedDistanceFromCamera > 0)) return -Infinity;
+    return zoom + Math.log2(cameraToCenterDistance / signedDistanceFromCamera);
+}
 
 export class Placement {
     projectedCamera: ProjectedCamera;
@@ -529,6 +545,13 @@ export class Placement {
             }
         }
 
+        // `symbol-local-minzoom` and `text-local-minzoom`: unset, a property's value is the constant undefined.
+        const isSet = (name: 'symbol-local-minzoom' | 'text-local-minzoom') => {
+            const value = layout.get(name);
+            return !value.isConstant() || value.constantOr(undefined) !== undefined;
+        };
+        const localZoomOn = isSet('symbol-local-minzoom') || isSet('text-local-minzoom');
+
         const context: SymbolPlacementContext = {
             ...bucketPart.parameters,
             textOptional,
@@ -549,6 +572,7 @@ export class Placement {
                 symbolLiftMetresPerDepth(this.projectedCamera, layout.get('symbol-z-lift')) : 0,
             minDistance,
             placedByIdentity,
+            localZoomOn,
             seenCrossTileIDs,
             showCollisionBoxes
         };
@@ -589,6 +613,43 @@ export class Placement {
         return symbolInstance.heightOffset + context.liftMetresPerDepth * Math.max(ground.signedDistanceFromCamera, 0);
     }
 
+    /**
+     * `symbol-local-minzoom` (the Basilical fork): the map's zoom where a symbol is drawn. The map's zoom at the centre
+     * of the screen, less one for each doubling of the symbol's distance from the camera beyond the centre's: a thing
+     * twice as far off is drawn half as large, as at a zoom one lower. The distance is the depth along the view (the
+     * clip w), which is what the size of what is drawn there goes by and what `perspectiveRatio` is made of, at the
+     * point the symbol is drawn at: its anchor on the terrain, raised by its height (`_symbolHeightOffset`). The
+     * tiles' level of detail across a tilted view goes the same way (`createCalculateTileZoomFunction`: the centre's
+     * zoom plus log2 of the centre's distance over the tile's). Behind the camera, -Infinity.
+     */
+    _localZoom(context: SymbolPlacementContext, symbolInstance: SymbolInstance, symbolHeightOffset: number): number {
+        const x = symbolInstance.anchorX + context.translationText[0];
+        const y = symbolInstance.anchorY + context.translationText[1];
+        const elevation = getSymbolElevation(context.getElevation, x, y, symbolHeightOffset, context.heightAnchorGround);
+        const projected = this.collisionIndex.projectAndGetPerspectiveRatio(x, y, context.unwrappedTileID, elevation, context.simpleProjectionMatrix);
+        return localZoomAt(this.projectedCamera.zoom, this.projectedCamera.cameraToCenterDistance, projected.signedDistanceFromCamera);
+    }
+
+    /**
+     * Leaves a symbol out for its local zoom (`symbol-local-minzoom`): not placed and taking no room, as one that
+     * collided. It fades out where it was, its text at the anchor and in the orientation it last had.
+     */
+    private _leaveOut(context: SymbolPlacementContext, symbolInstance: SymbolInstance): void {
+        this._keepPreviousTextPosition(context, symbolInstance);
+        this.placements[symbolInstance.crossTileID] = new JointPlacement(false, false, context.bucket.justReloaded);
+        context.seenCrossTileIDs[symbolInstance.crossTileID] = true;
+    }
+
+    /** A text not placed for its local zoom keeps the anchor and the orientation it had, to fade out there. */
+    private _keepPreviousTextPosition(context: SymbolPlacementContext, symbolInstance: SymbolInstance): void {
+        const orientation = this._restorePreviousOrientation(context.bucket, symbolInstance, false);
+        const prevOffset = this.prevPlacement?.variableOffsets[symbolInstance.crossTileID];
+        if (prevOffset) {
+            this.variableOffsets[symbolInstance.crossTileID] = prevOffset;
+            this.markUsedJustification(context.bucket, prevOffset.anchor, symbolInstance, orientation);
+        }
+    }
+
     private _placeSymbol(context: SymbolPlacementContext, symbolInstance: SymbolInstance, collisionArrays: CollisionArrays, symbolIndex: number): void {
         if (context.seenCrossTileIDs[symbolInstance.crossTileID]) return;
         if (context.holdingForFade) {
@@ -599,6 +660,21 @@ export class Placement {
         }
 
         const symbolHeightOffset = this._symbolHeightOffset(context, symbolInstance);
+
+        // `symbol-local-minzoom` and `text-local-minzoom` (the Basilical fork): a symbol whose local zoom is below the
+        // first is left out, as if it had collided, and takes no room; one below the second is placed without its
+        // text, as an optional text that does not fit.
+        let dropText = false;
+        if (context.localZoomOn) {
+            const localZoom = this._localZoom(context, symbolInstance, symbolHeightOffset);
+            if (localZoom < symbolInstance.localMinZoom) {
+                this._leaveOut(context, symbolInstance);
+                return;
+            }
+            dropText = localZoom < symbolInstance.textLocalMinZoom;
+            if (dropText) this._keepPreviousTextPosition(context, symbolInstance);
+        }
+        const alwaysShowText = context.alwaysShowText && !dropText;
 
         let placeText = false;
         let placeIcon = false;
@@ -624,7 +700,7 @@ export class Placement {
             verticalTextFeatureIndex = collisionArrays.verticalTextFeatureIndex;
         }
 
-        const textBox = collisionArrays.textBox;
+        const textBox = dropText ? undefined : collisionArrays.textBox;
         if (textBox) {
             // If start+end indices match, text-variable-anchor is not in play.
             const hasVariableAnchors = symbolInstance.textAnchorOffsetEndIndex !== symbolInstance.textAnchorOffsetStartIndex;
@@ -673,7 +749,7 @@ export class Placement {
         placeText = placedGlyphBoxes?.placeable;
         offscreen = placedGlyphBoxes?.offscreen;
 
-        if (symbolInstance.useRuntimeCollisionCircles && symbolInstance.centerJustifiedTextSymbolIndex >= 0) {
+        if (!dropText && symbolInstance.useRuntimeCollisionCircles && symbolInstance.centerJustifiedTextSymbolIndex >= 0) {
             const placedSymbol = context.bucket.text.placedSymbolArray.get(symbolInstance.centerJustifiedTextSymbolIndex);
             const fontSize = symbolSize.evaluateSizeForFeature(context.bucket.textSizeData, context.partiallyEvaluatedTextSize, placedSymbol);
 
@@ -743,7 +819,7 @@ export class Placement {
             offscreen &&= placedIconBoxes.offscreen;
         }
 
-        const iconWithoutText = context.textOptional ||
+        const iconWithoutText = dropText || context.textOptional ||
             (symbolInstance.numHorizontalGlyphVertices === 0 && symbolInstance.numVerticalGlyphVertices === 0);
         const textWithoutIcon = context.iconOptional || symbolInstance.numIconVertices === 0;
 
@@ -764,7 +840,7 @@ export class Placement {
         // and features.
         let tooClose = false;
         let minDistanceAnchor: [number, number] | null = null;
-        if (context.minDistance > 0 && (placeText || placeIcon || context.alwaysShowText || context.alwaysShowIcon)) {
+        if (context.minDistance > 0 && (placeText || placeIcon || alwaysShowText || context.alwaysShowIcon)) {
             const x = symbolInstance.anchorX;
             const y = symbolInstance.anchorY;
             const anchor = this.collisionIndex.projectAndGetPerspectiveRatio(x, y, context.unwrappedTileID,
@@ -840,7 +916,7 @@ export class Placement {
         if (context.bucket.bucketInstanceId === 0) throw new Error('context.bucket.bucketInstanceId can\'t be 0');
 
         // Do not show text or icons that are occluded by the globe, even if overlap mode is 'always'!
-        const textVisible: boolean = !tooClose && (placeText || context.alwaysShowText) && !(placedGlyphBoxes?.occluded);
+        const textVisible: boolean = !tooClose && (placeText || alwaysShowText) && !(placedGlyphBoxes?.occluded);
         const iconVisible = !tooClose && (placeIcon || context.alwaysShowIcon) && !(placedIconBoxes?.occluded);
         if (minDistanceAnchor && (textVisible || iconVisible)) {
             const placedLikeIt = context.placedByIdentity.get(symbolInstance.identity);

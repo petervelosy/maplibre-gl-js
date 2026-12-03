@@ -246,6 +246,30 @@ export const basilicalSpec: Record<string, Record<string, unknown>> = {
             },
             "property-type": "data-constant"
         },
+        "symbol-local-minzoom": {
+            "type": "number",
+            "doc": "The symbol is placed only where its local zoom is at least this much. A symbol's local zoom is the map's zoom where it stands: the map's zoom at the centre of the screen, less one for each doubling of its distance from the camera beyond the centre's, measured along the view as the size of what is drawn there is (and so where it is drawn: on the terrain, raised by `symbol-z-offset`). In a tilted view a symbol a long way off is drawn as small as at a lower zoom, and with this it is as sparse as at that zoom too, rather than as dense as the symbols at the centre; on a flat map every symbol's local zoom is the map's, and nothing changes. A symbol left out by it is not placed, as one hidden by a collision: it takes no room from others and fades out as such, and it is left out with `*-allow-overlap` as well. Unset (the default), every symbol may be placed. Evaluated per feature where the symbol is laid out, as `symbol-sort-key` is; a value that depends on the zoom is taken at the zoom of the tile, not the map's.",
+            "expression": {
+                "interpolated": true,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
+        "text-local-minzoom": {
+            "type": "number",
+            "doc": "The symbol's text is placed only where its local zoom (see `symbol-local-minzoom`) is at least this much; below it the icon is placed alone, as one with `text-optional` is where its text does not fit, and is shown or hidden by its own collision box. A symbol drawn farther off thus shows less of itself before it is left out altogether: its name, then (with `symbol-local-minzoom` set lower) its icon. Below `symbol-local-minzoom` the whole symbol is left out whatever this says. An icon fitted to its text (`icon-text-fit`) keeps the size it was fitted to. Unset (the default), the text is placed with the icon.",
+            "expression": {
+                "interpolated": true,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
         "symbol-occlusion-opacity": {
             "type": "number",
             "default": 1,

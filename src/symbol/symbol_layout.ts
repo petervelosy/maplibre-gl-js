@@ -784,7 +784,18 @@ function addSymbol(bucket: SymbolBucket,
         textAnchorOffsetStartIndex,
         textAnchorOffsetEndIndex,
         elevation,
-        symbolIdentity(feature));
+        symbolIdentity(feature),
+        localMinZoom(layer, 'symbol-local-minzoom', feature, canonical),
+        localMinZoom(layer, 'text-local-minzoom', feature, canonical));
+}
+
+/**
+ * `symbol-local-minzoom` or `text-local-minzoom` (the Basilical fork) for a feature, at the zoom of the tile, as
+ * `symbol-sort-key` is: -Infinity where unset, which every local zoom is at least.
+ */
+function localMinZoom(layer: SymbolStyleLayer, name: 'symbol-local-minzoom' | 'text-local-minzoom', feature: SymbolFeature, canonical: CanonicalTileID): number {
+    const value = layer.layout.get(name).evaluate(feature, {}, canonical);
+    return typeof value === 'number' && !isNaN(value) ? value : -Infinity;
 }
 
 /**

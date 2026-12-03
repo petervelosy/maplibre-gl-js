@@ -110,7 +110,10 @@ export const symbolInstance: StructArrayLayout = createLayout([
     {type: 'Uint16', name: 'textAnchorOffsetEndIndex'},
     {type: 'Float32', name: 'heightOffset'},
     // `symbol-min-distance` (the Basilical fork): a hash of the symbol's evaluated `icon-image` and `text-field`.
-    {type: 'Uint32', name: 'identity'}
+    {type: 'Uint32', name: 'identity'},
+    // `symbol-local-minzoom` and `text-local-minzoom` (the Basilical fork), as laid out; -Infinity where unset.
+    {type: 'Float32', name: 'localMinZoom'},
+    {type: 'Float32', name: 'textLocalMinZoom'}
 ]);
 
 export const glyphOffset: StructArrayLayout = createLayout([
