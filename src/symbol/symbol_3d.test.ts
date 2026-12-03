@@ -1,7 +1,7 @@
 import {describe, expect, test, vi} from 'vitest';
 import Point from '@mapbox/point-geometry';
-import {CollisionBoxArray} from '../data/array_types.g.ts';
-import {SymbolBucket} from '../data/bucket/symbol_bucket.ts';
+import {CollisionBoxArray, type SymbolLayoutArray} from '../data/array_types.g.ts';
+import {STEM, SymbolBucket} from '../data/bucket/symbol_bucket.ts';
 import {FeatureIndex} from '../data/feature_index.ts';
 import {ImagePosition} from '../render/image_atlas.ts';
 import {SubdivisionGranularitySetting} from '../render/subdivision_granularity_settings.ts';
@@ -11,6 +11,7 @@ import {Tile} from '../tile/tile.ts';
 import {RGBAImage} from '../util/image.ts';
 import {createTestCamera} from '../util/test/util.ts';
 import {createPopulateOptions} from '../../test/unit/lib/tile.ts';
+import {createGlyphMap} from '../../test/unit/lib/create_symbol_layer.ts';
 import {CrossTileSymbolIndex} from './cross_tile_symbol_index.ts';
 import {Placement} from './placement.ts';
 import {performSymbolLayout} from './symbol_layout.ts';
@@ -88,8 +89,11 @@ function pinTile(sites: Site[], layout: Layout, collisionBoxArray = new Collisio
     } as BucketParameters<SymbolStyleLayer>);
     const options = createPopulateOptions([]);
     bucket.populate(sites.map(feature), options, tileID.canonical);
+    const glyphMap = createGlyphMap();
     performSymbolLayout({
         bucket,
+        glyphMap,
+        glyphPositions: glyphMap,
         imageMap: images,
         imagePositions: imagePositions(),
         canonical: tileID.canonical,
@@ -120,6 +124,12 @@ function place(tile: Tile, layer: SymbolStyleLayer, camera: {pitch?: number; bea
     return {placement, placed};
 }
 
+/** A symbol vertex's `a_height_offset`: the height it stands at, and what it is of a symbol on a stem. */
+function heightAndStem(vertices: SymbolLayoutArray, i: number): [number, number] {
+    const at = i * vertices.bytesPerElement / 4 + 6;
+    return [vertices.float32[at], vertices.float32[at + 1]];
+}
+
 describe('symbol-z-offset', () => {
     test('lifts a point symbol by its height in metres, kept with the symbol, its quads and its boxes', () => {
         const {bucket} = pinTile([{x: 0, y: 0, properties: {top: 42}}, {x: 100, y: 0}], {'symbol-z-offset': ['coalesce', ['get', 'top'], 0]});
@@ -129,7 +139,7 @@ describe('symbol-z-offset', () => {
         expect(bucket.icon.placedSymbolArray.get(0).heightOffset).toBe(42);
         // Every vertex of the pin's quad stands that high, for the shader.
         const vertices = bucket.icon.layoutVertexArray;
-        for (let i = 0; i < 4; i++) expect(vertices.float32[(i * vertices.bytesPerElement + 24) / 4]).toBe(42);
+        for (let i = 0; i < 4; i++) expect(heightAndStem(vertices, i)).toEqual([42, 0]);
         expect(bucket.maxHeightOffset).toBe(42);
     });
 
@@ -202,5 +212,65 @@ describe('symbol-z-order: viewport-y with a symbol-sort-key', () => {
         const upstream = pinTile(colliding, {'symbol-z-order': 'viewport-y'});
         const upstreamPlacement = place(upstream.tile, upstream.layer, {pitch: 0}).placement;
         expect(placedAt(upstream.bucket, upstreamPlacement)).toEqual([110]);
+    });
+});
+
+describe('symbol-stem-base', () => {
+    const stems = {'symbol-z-offset': ['+', ['get', 'top'], 30], 'symbol-stem-base': ['get', 'top']};
+
+    test('asks for the stem\'s and the foot\'s images', () => {
+        expect(pinTile([{x: 0, y: 0}], stems).iconDependencies).toMatchObject({'pin': true, 'symbol-stem': true, 'symbol-stem-foot': true});
+        expect(pinTile([{x: 0, y: 0}], {}).iconDependencies).toEqual({'pin': true});
+    });
+
+    test('stands a symbol on a stem from its base up to it, with a foot at the base', () => {
+        const {bucket} = pinTile([{x: 0, y: 0, properties: {top: 12}}], stems);
+        const instance = bucket.symbolInstances.get(0);
+        // The stem and its foot go before the pin's own quad, under it, and are placed and faded with it.
+        expect(instance.numIconVertices).toBe(12);
+        expect(bucket.icon.placedSymbolArray.get(0).numGlyphs).toBe(3);
+        const vertices = bucket.icon.layoutVertexArray;
+        const quad = (q: number) => [0, 1, 2, 3].map(v => heightAndStem(vertices, q * 4 + v));
+        // The stem: its top row up with the pin, its bottom row at the base.
+        expect(quad(0)).toEqual([[42, STEM.top], [42, STEM.top], [12, STEM.bottom], [12, STEM.bottom]]);
+        // The foot, all of it at the base.
+        expect(quad(1)).toEqual([[12, STEM.foot], [12, STEM.foot], [12, STEM.foot], [12, STEM.foot]]);
+        // The pin up on its stem.
+        expect(quad(2)).toEqual([[42, STEM.symbol], [42, STEM.symbol], [42, STEM.symbol], [42, STEM.symbol]]);
+        // It still collides as itself, 42 m up.
+        expect(instance.heightOffset).toBe(42);
+    });
+
+    test('the stem is a line with no height of its own, at its image\'s width; the foot is its image', () => {
+        const {bucket} = pinTile([{x: 0, y: 0, properties: {top: 12}}], stems);
+        const vertices = bucket.icon.layoutVertexArray;
+        // a_pos_offset: the corner's offset from the anchor, times 32.
+        const offset = (v: number) => [vertices.int16[v * vertices.bytesPerElement / 2 + 2] / 32, vertices.int16[v * vertices.bytesPerElement / 2 + 3] / 32];
+        expect([0, 1, 2, 3].map(offset)).toEqual([[-2.5, 0], [2.5, 0], [-2.5, 0], [2.5, 0]]);
+        expect([4, 5, 6, 7].map(offset)).toEqual([[-5, -5], [5, -5], [-5, 5], [5, 5]]);
+    });
+
+    test('its text stands up on the stem with it', () => {
+        const {bucket} = pinTile([{x: 0, y: 0, properties: {top: 12}}], {...stems, 'text-field': 'abc', 'text-font': ['Test']});
+        const vertices = bucket.text.layoutVertexArray;
+        expect(vertices.length).toBeGreaterThan(0);
+        for (let i = 0; i < vertices.length; i++) expect(heightAndStem(vertices, i)).toEqual([42, STEM.symbol]);
+    });
+
+    test('a symbol with no stem images stands on none', () => {
+        const stem = images['symbol-stem'];
+        delete images['symbol-stem'];
+        try {
+            const {bucket} = pinTile([{x: 0, y: 0, properties: {top: 12}}], stems);
+            expect(bucket.symbolInstances.get(0).numIconVertices).toBe(4);
+            expect(heightAndStem(bucket.icon.layoutVertexArray, 0)).toEqual([42, STEM.none]);
+        } finally {
+            images['symbol-stem'] = stem;
+        }
+    });
+
+    test('is for point symbols only', () => {
+        const {bucket} = pinTile([{x: 0, y: 1000, line: true}], {...stems, 'symbol-placement': 'line'});
+        expect(bucket.hasStems).toBe(false);
     });
 });

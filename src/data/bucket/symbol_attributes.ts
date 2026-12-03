@@ -4,7 +4,9 @@ export const symbolLayoutAttributes: StructArrayLayout = createLayout([
     {name: 'a_pos_offset',  components: 4, type: 'Int16'},
     {name: 'a_data',        components: 4, type: 'Uint16'},
     {name: 'a_pixeloffset',        components: 4, type: 'Int16'},
-    {name: 'a_height_offset',   components: 1, type: 'Float32'}
+    // The symbol's height, and what the vertex is of a symbol on a stem (the fork's `symbol-stem-base`, see STEM in
+    // symbol_bucket.ts).
+    {name: 'a_height_offset',   components: 2, type: 'Float32'}
 ], 4);
 
 export const dynamicLayoutAttributes: StructArrayLayout = createLayout([

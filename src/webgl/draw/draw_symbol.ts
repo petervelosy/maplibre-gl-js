@@ -479,7 +479,10 @@ function drawLayerSymbols(
     const occlusionOpacity = layer.layout.get('symbol-occlusion-opacity');
     const passes: Array<{fade: number; depthMode: Readonly<DepthMode>}> = occlusionOpacity < 1 && !frameRenderContext.data.isRenderingGlobe ? [
         {fade: occlusionOpacity, depthMode: DepthMode.disabled},
-        {fade: 1, depthMode: new DepthMode(gl.LEQUAL, DepthMode.ReadOnly, frameRenderContext.depthRangeFor3D)}
+        // The tested pass writes the depth it draws at, so what it draws hides what comes after it and is further off:
+        // a card or plate on a stem (`symbol-stem-base`) hides the stems and cards behind it, a stem what passes behind
+        // it. The shaders leave out the pixels they do not draw, so a card's clear margin hides nothing.
+        {fade: 1, depthMode: new DepthMode(gl.LEQUAL, DepthMode.ReadWrite, frameRenderContext.depthRangeFor3D)}
     ] : [{fade: 1, depthMode}];
     const occluded = passes.length > 1;
 

@@ -4,7 +4,8 @@ import {Anchor} from './anchor.ts';
 import {getAnchors, getCenterAnchor} from './get_anchors.ts';
 import {clipLine} from './clip_line.ts';
 import {shapeText, shapeIcon, WritingMode, fitIconToText} from './shaping.ts';
-import {getGlyphQuads, getIconQuads} from './quads.ts';
+import {getGlyphQuads, getIconQuads, type SymbolQuad} from './quads.ts';
+import Point from '@mapbox/point-geometry';
 import {CollisionFeature} from './collision_feature.ts';
 import {warnOnce} from '../util/util.ts';
 import {allowsVerticalWritingMode, allowsLetterSpacing} from '../util/script_detection.ts';
@@ -17,8 +18,8 @@ import {getIconPadding, type SymbolPadding} from '../style/style_layer/symbol_st
 import {getTextVariableAnchorOffset, evaluateVariableOffset, INVALID_TEXT_OFFSET, type TextAnchor, TextAnchorEnum} from '../style/style_layer/variable_text_anchor.ts';
 import {type VariableAnchorOffsetCollection, classifyRings} from '@maplibre/maplibre-gl-style-spec';
 import {subdivideVertexLine} from '../render/subdivision.ts';
+import {IMAGE_PADDING, type ImagePosition} from '../render/image_atlas.ts';
 
-import type Point from '@mapbox/point-geometry';
 import type {SymbolBucket} from '../data/bucket/symbol_bucket.ts';
 import type {CanonicalTileID} from '../tile/tile_id.ts';
 import type {Shaping, PositionedIcon, TextJustify} from './shaping.ts';
@@ -27,7 +28,6 @@ import type {SymbolFeature} from '../data/bucket/symbol_bucket.ts';
 import type {StyleImage} from '../style/style_image.ts';
 import type {GlyphMap} from '../style/style_glyph.ts';
 import type {SymbolStyleLayer} from '../style/style_layer/symbol_style_layer.ts';
-import type {ImagePosition} from '../render/image_atlas.ts';
 import type {GlyphPositions} from '../render/glyph_atlas.ts';
 import type {PossiblyEvaluatedPropertyValue} from '../style/properties.ts';
 import type {SubdivisionGranularitySetting} from '../render/subdivision_granularity_settings.ts';
@@ -115,6 +115,7 @@ export function performSymbolLayout(args: {
     const textAlongLine = layout.get('text-rotation-alignment') !== 'viewport' && layout.get('symbol-placement') !== 'point';
     const keepUpright = layout.get('text-keep-upright');
     const textSize = layout.get('text-size');
+    const stemQuads = args.bucket.hasStems ? getStemQuads(args.imagePositions) : null;
 
     for (const feature of args.bucket.features) {
         const fontstack = layout.get('text-font').evaluate(feature, {}, args.canonical).join(',');
@@ -248,13 +249,39 @@ export function performSymbolLayout(args: {
         const shapedText = getDefaultHorizontalShaping(shapedTextOrientations.horizontal) || shapedTextOrientations.vertical;
         args.bucket.iconsInText ||= shapedText ? shapedText.iconsInText : false;
         if (shapedText || shapedIcon) {
-            addFeature(args.bucket, feature, shapedTextOrientations, shapedIcon, args.imageMap, sizes, layoutTextSize, layoutIconSize, textOffset, isSDFIcon, args.canonical, args.subdivisionGranularity, args.hasPromoteId);
+            addFeature(args.bucket, feature, shapedTextOrientations, shapedIcon, args.imageMap, sizes, layoutTextSize, layoutIconSize, textOffset, isSDFIcon, args.canonical, args.subdivisionGranularity, args.hasPromoteId, stemQuads);
         }
     }
 
     if (args.showCollisionBoxes) {
         args.bucket.generateCollisionDebugBuffers();
     }
+}
+
+/**
+ * `symbol-stem-base` (the Basilical fork, as MapLibre Native's fork draws it): the stem and its foot are the same for
+ * every symbol, the style images `symbol-stem` and `symbol-stem-foot` at their own size, the stem's with no height of
+ * its own -- its rows are lifted apart in the shader, the bottom one to the stem's base and the top one to the symbol.
+ * Without both images there is no stem.
+ */
+function getStemQuads(imagePositions: {[_: string]: ImagePosition}): SymbolQuad[] | null {
+    const stem = imagePositions['symbol-stem'];
+    const foot = imagePositions['symbol-stem-foot'];
+    if (!stem || !foot) return null;
+    const quad = (image: ImagePosition, height: number, stemPart: 'stem' | 'foot', inset: boolean): SymbolQuad => {
+        const w = image.paddedRect.w / image.pixelRatio / 2;
+        const h = height / 2;
+        // The stem is stretched along its length: its texels are taken from inside the padding, so that the
+        // transparent border is not smeared down the whole of it.
+        const rect = image.paddedRect;
+        const tex = inset ? {x: rect.x, y: rect.y + IMAGE_PADDING + 1, w: rect.w, h: rect.h - 2 * (IMAGE_PADDING + 1)} : rect;
+        return {
+            tl: new Point(-w, -h), tr: new Point(w, -h), bl: new Point(-w, h), br: new Point(w, h),
+            tex, pixelOffsetTL: new Point(0, 0), pixelOffsetBR: new Point(0, 0), writingMode: undefined,
+            glyphOffset: [0, 0], sectionIndex: 0, isSDF: false, minFontScaleX: 0, minFontScaleY: 0, stemPart
+        };
+    };
+    return [quad(stem, 0, 'stem', true), quad(foot, foot.paddedRect.h / foot.pixelRatio, 'foot', false)];
 }
 
 // Choose the justification that matches the direction of the TextAnchor
@@ -290,7 +317,8 @@ function addFeature(bucket: SymbolBucket,
     isSDFIcon: boolean,
     canonical: CanonicalTileID,
     subdivisionGranularity: SubdivisionGranularitySetting,
-    hasPromoteId: boolean) {
+    hasPromoteId: boolean,
+    stemQuads: SymbolQuad[] | null) {
     // To reduce the number of labels that jump around when zooming we need
     // to use a text-size value that is the same for all zoom levels.
     // bucket calculates text-size at a high zoom level so that all tiles can
@@ -343,7 +371,7 @@ function addFeature(bucket: SymbolBucket,
             bucket.collisionBoxArray, feature.index, feature.sourceLayerIndex, bucket.index,
             textBoxScale, [textPadding, textPadding, textPadding, textPadding], textAlongLine, textOffset,
             iconBoxScale, iconPadding, iconAlongLine, iconOffset,
-            feature, sizes, isSDFIcon, canonical, layoutTextSize, layoutIconSize, hasPromoteId);
+            feature, sizes, isSDFIcon, canonical, layoutTextSize, layoutIconSize, hasPromoteId, stemQuads);
     };
 
     if (symbolPlacement === 'line') {
@@ -441,7 +469,8 @@ function addTextVertices(bucket: SymbolBucket,
     placedTextSymbolIndices: {[_: string]: number},
     placedIconIndex: number,
     sizes: Sizes,
-    canonical: CanonicalTileID) {
+    canonical: CanonicalTileID,
+    stemBase: number) {
     const glyphQuads = getGlyphQuads(anchor, shapedText, textOffset,
         layer, textAlongLine, feature, imageMap, bucket.allowVerticalPlacement);
 
@@ -478,7 +507,8 @@ function addTextVertices(bucket: SymbolBucket,
         lineArray.lineLength,
         placedIconIndex,
         canonical,
-        elevation);
+        elevation,
+        stemBase);
 
     // The placedSymbolArray is used at render time in drawTileSymbols
     // These indices allow access to the array at collision detection time
@@ -529,7 +559,8 @@ function addSymbol(bucket: SymbolBucket,
     canonical: CanonicalTileID,
     layoutTextSize: number,
     layoutIconSize: number,
-    hasPromoteId: boolean) {
+    hasPromoteId: boolean,
+    stemQuads: SymbolQuad[] | null) {
 
     const lineArray = bucket.addToLineVertexArray(anchor, line);
     // `symbol-z-offset` (the Basilical fork, as MapLibre Native's fork has it): a point-placed symbol stands that many
@@ -538,6 +569,9 @@ function addSymbol(bucket: SymbolBucket,
     // along lines ignore it.
     const zOffset = layer.layout.get('symbol-placement') === 'point' ? layer.layout.get('symbol-z-offset').evaluate(feature, {}, canonical) : 0;
     const elevation = layer.layout.get('symbol-height-offset').evaluate(feature, {}, canonical) + Math.max(0, zOffset);
+    // `symbol-stem-base`: where the symbol's stem begins, metres above the ground; negative without a stem. Only an
+    // icon stands on a stem, and its text with it.
+    const stemBase = stemQuads && shapedIcon ? Math.max(0, layer.layout.get('symbol-stem-base').evaluate(feature, {}, canonical)) : -1;
     if (elevation > bucket.maxHeightOffset) {
         bucket.maxHeightOffset = elevation;
     }
@@ -572,6 +606,9 @@ function addSymbol(bucket: SymbolBucket,
         const iconRotate = layer.layout.get('icon-rotate').evaluate(feature, {});
         const hasIconTextFit = layer.layout.get('icon-text-fit') !== 'none';
         const iconQuads = getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit, layoutIconSize);
+        // The stem and its foot are two more icon quads of the symbol, drawn first, under the symbol they hold up: so
+        // they are placed, faded and hidden with it, frame by frame.
+        if (stemBase >= 0) iconQuads.unshift(...stemQuads.map(q => ({...q, isSDF: isSDFIcon})));
         const verticalIconQuads = verticallyShapedIcon ? getIconQuads(verticallyShapedIcon, iconRotate, isSDFIcon, hasIconTextFit, layoutIconSize) : undefined;
         iconCollisionFeature = new CollisionFeature(collisionBoxArray, anchor, featureIndex, sourceLayerIndex, bucketIndex, shapedIcon, iconBoxScale, iconPadding, /*align boxes to line*/false, iconRotate);
 
@@ -611,7 +648,8 @@ function addSymbol(bucket: SymbolBucket,
             // The icon itself does not have an associated symbol since the text isn't placed yet
             -1, 
             canonical, 
-            elevation);
+            elevation,
+            stemBase);
 
         placedIconSymbolIndex = bucket.icon.placedSymbolArray.length - 1;
 
@@ -655,7 +693,7 @@ function addSymbol(bucket: SymbolBucket,
             bucket, anchor, shaping, imageMap, layer, textAlongLine, feature, textOffset, elevation, lineArray,
             shapedTextOrientations.vertical ? WritingMode.horizontal : WritingMode.horizontalOnly,
             singleLine ? justifications : [justification],
-            placedTextSymbolIndices, placedIconSymbolIndex, sizes, canonical);
+            placedTextSymbolIndices, placedIconSymbolIndex, sizes, canonical, stemBase);
 
         if (singleLine) {
             break;
@@ -665,7 +703,7 @@ function addSymbol(bucket: SymbolBucket,
     if (shapedTextOrientations.vertical) {
         numVerticalGlyphVertices += addTextVertices(
             bucket, anchor, shapedTextOrientations.vertical, imageMap, layer, textAlongLine, feature,
-            textOffset, elevation, lineArray, WritingMode.vertical, ['vertical'], placedTextSymbolIndices, verticalPlacedIconSymbolIndex, sizes, canonical);
+            textOffset, elevation, lineArray, WritingMode.vertical, ['vertical'], placedTextSymbolIndices, verticalPlacedIconSymbolIndex, sizes, canonical, stemBase);
     }
 
     const textBoxStartIndex = textCollisionFeature ? textCollisionFeature.boxStartIndex : bucket.collisionBoxArray.length;

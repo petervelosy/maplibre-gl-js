@@ -274,6 +274,8 @@ describe('symbol-occlusion-opacity', () => {
         expect(draws[1]).toMatchObject({occlusion: 1, fade: 1});
         expect(draws[1].depthMode.func).toBe(0x0203);
         expect(draws[1].depthMode.range).toEqual(frameRenderContext.depthRangeFor3D);
+        // And writes it, so that a card on a stem hides the stems behind it.
+        expect(draws[1].depthMode.mask).toBe(DepthMode.ReadWrite);
     });
 
     test('is not drawn in 3D on the globe', () => {

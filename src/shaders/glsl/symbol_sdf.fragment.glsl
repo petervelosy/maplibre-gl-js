@@ -61,6 +61,9 @@ void main() {
     } else {
         fragColor = color_alpha_out_text;
     }
+    if (fragColor.a < 0.004) {
+        discard;   // see symbol_icon.fragment.glsl
+    }
 
 
 #ifdef OVERDRAW_INSPECTOR

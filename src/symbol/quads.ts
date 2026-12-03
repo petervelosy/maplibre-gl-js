@@ -41,6 +41,11 @@ export type SymbolQuad = {
     isSDF: boolean;
     minFontScaleX: number;
     minFontScaleY: number;
+    /**
+     * The Basilical fork, `symbol-stem-base`: the stem under a symbol, or the foot of that stem; neither for the
+     * symbol's own quads.
+     */
+    stemPart?: 'stem' | 'foot';
 };
 
 // If you have a 10px icon that isn't perfectly aligned to the pixel grid it will cover 11 actual

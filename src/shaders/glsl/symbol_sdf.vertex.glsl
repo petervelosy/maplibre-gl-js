@@ -3,7 +3,7 @@ layout(location = 1) in uvec4 a_data;
 layout(location = 2) in vec4 a_pixeloffset;
 layout(location = 3) in vec3 a_projected_pos;
 layout(location = 4) in uint a_fade_opacity;
-layout(location = 5) in float a_height_offset;
+layout(location = 5) in vec2 a_height_offset;
 
 // contents of a_size vary based on the type of property value
 // used for {text,icon}-size.
@@ -56,7 +56,12 @@ void main() {
     vec2 a_minFontScale = a_pixeloffset.zw / 256.0;
 
     float ground = u_height_anchor_ground ? get_elevation(a_pos) : 0.0;
-    float ele = a_height_offset + ground;
+    // The height the vertex stands at, and what it is of a symbol on a stem (`symbol-stem-base`, STEM in symbol_bucket.ts).
+    float ele = a_height_offset.x + ground;
+    float stem = a_height_offset.y;
+    // A symbol on a stem, and its stem and foot, are sized and hidden by the terrain by the ground under the anchor,
+    // as in MapLibre Native's fork, so that the rows of a stem, which stand at different heights, agree.
+    float anchor_ele = stem > 0.5 ? ground : ele;
     highp float segment_angle = -a_projected_pos[2];
     float size;
 
@@ -69,7 +74,7 @@ void main() {
     }
 
     vec2 translated_a_pos = a_pos + u_translation;
-    vec4 projectedPoint = projectTileWithElevation(translated_a_pos, ele);
+    vec4 projectedPoint = projectTileWithElevation(translated_a_pos, anchor_ele);
 
     // compute opacity and visibility:
     vec2 fade_opacity = unpack_opacity(a_fade_opacity);
@@ -87,6 +92,13 @@ void main() {
     }
     // Faint in the pass of `symbol-occlusion-opacity` that goes over everything.
     total_opacity *= u_occlusion_fade;
+    // A stem and its foot are not drawn in that pass: they would show through the buildings and the plates in front of
+    // them. Where they are hidden, they are hidden, as a stem built of the buildings' own stuff would be. The card or
+    // plate up on the stem is drawn faintly where it is hidden, as a pin is, so that it is not lost.
+    if (stem > 1.5 && u_occlusion_fade < 1.0) {
+        gl_Position = vec4(-2., -2., -2., 1.);
+        return;
+    }
 
     highp float camera_to_anchor_distance = projectedPoint.w;
     // If the label is pitched with the map, layout is done in pitched space,
@@ -114,7 +126,7 @@ void main() {
         // Point labels with 'rotation-alignment: map' are horizontal with respect to tile units
         // To figure out that angle in projected space, we draw a short horizontal line in tile
         // space, project it, and measure its angle in projected space.
-        vec4 offsetProjectedPoint = projectTileWithElevation(translated_a_pos + vec2(1, 0), ele);
+        vec4 offsetProjectedPoint = projectTileWithElevation(translated_a_pos + vec2(1, 0), anchor_ele);
 
         vec2 a = projectedPoint.xy / projectedPoint.w;
         vec2 b = offsetProjectedPoint.xy / offsetProjectedPoint.w;
@@ -152,7 +164,7 @@ void main() {
     }
     float gamma_scale = finalPos.w;
     // `symbol-occlusion-opacity`: where it stands among the 3D layers.
-    gl_Position = symbolStandInDepth(finalPos, translated_a_pos, ground, a_height_offset);
+    gl_Position = symbolStandOnStem(finalPos, translated_a_pos, ground, a_height_offset.x, stem);
 
     v_data0 = a_tex / u_texsize;
     v_data1 = vec3(gamma_scale, size, total_opacity);

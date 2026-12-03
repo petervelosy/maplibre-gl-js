@@ -108,6 +108,22 @@ const shaderOpacityAttributes = [
     {name: 'a_fade_opacity', components: 1, type: 'Uint8' as ViewType, offset: 0}
 ];
 
+/**
+ * What a vertex is of a symbol on a stem (the Basilical fork's `symbol-stem-base`, as MapLibre Native's fork draws it),
+ * the second half of `a_height_offset`, whose first half is the height the vertex stands at. The stem is a quad with no
+ * height of its own: its top row stands at the symbol's height, its bottom row at the stem's base, and the two rows
+ * apart on the screen are the stem standing between them, in perspective, at its image's width. The foot is an ordinary
+ * quad at the base.
+ */
+export const STEM = {
+    none: 0,
+    /** The symbol's own quads and its text, up on the stem. */
+    symbol: 1,
+    foot: 2,
+    top: 3,
+    bottom: 4
+} as const;
+
 function addVertex(
     array: StructArray,
     anchorX: number,
@@ -122,7 +138,8 @@ function addVertex(
     pixelOffsetY: number,
     minFontScaleX: number,
     minFontScaleY: number,
-    elevation: number
+    elevation: number,
+    stem: number
 ) {
     const aSizeX = sizeVertex ? Math.min(MAX_PACKED_SIZE, Math.round(sizeVertex[0])) : 0;
     const aSizeY = sizeVertex ? Math.min(MAX_PACKED_SIZE, Math.round(sizeVertex[1])) : 0;
@@ -142,7 +159,8 @@ function addVertex(
         pixelOffsetY * 16,
         minFontScaleX * 256,
         minFontScaleY * 256,
-        elevation
+        elevation,
+        stem
     );
 }
 
@@ -355,6 +373,8 @@ export class SymbolBucket implements Bucket {
      * screen (`symbol-z-order: viewport-y` with a key).
      */
     placesByKey: boolean;
+    /** The fork's `symbol-stem-base` is set: point symbols stand on stems, whose quads go before each icon's own. */
+    hasStems: boolean;
     canOverlap: boolean;
     sortedAngle: number;
     featureSortOrder: number[];
@@ -416,6 +436,7 @@ export class SymbolBucket implements Bucket {
         this.placesByKey = zOrder === 'viewport-y' && !sortKey.isConstant();
         const zOrderByViewportY = zOrder === 'viewport-y' || (zOrder === 'auto' && !this.sortFeaturesByKey);
         this.sortFeaturesByY = this.placesByKey || (zOrderByViewportY && this.canOverlap);
+        this.hasStems = layer._unevaluatedLayout.hasValue('symbol-stem-base') && layout.get('symbol-placement') === 'point';
 
         if (layout.get('symbol-placement') === 'point') {
             this.writingModes = layout.get('text-writing-mode').map(wm => WritingMode[wm]);
@@ -512,6 +533,11 @@ export class SymbolBucket implements Bucket {
 
         const icons = options.iconDependencies;
         const stacks = options.glyphDependencies;
+        // A stem and its foot (`symbol-stem-base`) are the style images of these names.
+        if (this.hasStems) {
+            icons['symbol-stem'] = true;
+            icons['symbol-stem-foot'] = true;
+        }
         const availableImages = options.availableImages;
         const globalProperties = new EvaluationParameters(this.zoom);
         const keepUpright = layout.get('text-keep-upright');
@@ -709,7 +735,8 @@ export class SymbolBucket implements Bucket {
         lineLength: number,
         associatedIconIndex: number,
         canonical: CanonicalTileID,
-        elevation: number): void {
+        elevation: number,
+        stemBase: number = -1): void {
         const indexArray = arrays.indexArray;
         const layoutVertexArray = arrays.layoutVertexArray;
 
@@ -722,14 +749,21 @@ export class SymbolBucket implements Bucket {
         const sections = feature.text && feature.text.sections;
 
         for (let i = 0; i < quads.length; i++) {
-            const {tl, tr, bl, br, tex, pixelOffsetTL, pixelOffsetBR, minFontScaleX, minFontScaleY, glyphOffset, isSDF, sectionIndex} = quads[i];
+            const {tl, tr, bl, br, tex, pixelOffsetTL, pixelOffsetBR, minFontScaleX, minFontScaleY, glyphOffset, isSDF, sectionIndex, stemPart} = quads[i];
             const index = segment.vertexLength;
 
+            // On a stem (`symbol-stem-base`), the heights the quad's top and bottom rows stand at, and what they are.
+            const onStem = stemBase >= 0;
+            const topHeight = onStem && stemPart === 'foot' ? stemBase : elevation;
+            const bottomHeight = onStem && stemPart ? stemBase : elevation;
+            const topStem = !onStem ? STEM.none : stemPart === 'stem' ? STEM.top : stemPart === 'foot' ? STEM.foot : STEM.symbol;
+            const bottomStem = topStem === STEM.top ? STEM.bottom : topStem;
+
             const y = glyphOffset[1];
-            addVertex(layoutVertexArray, labelAnchor.x, labelAnchor.y, tl.x, y + tl.y, tex.x, tex.y, sizeVertex, isSDF, pixelOffsetTL.x, pixelOffsetTL.y, minFontScaleX, minFontScaleY, elevation);
-            addVertex(layoutVertexArray, labelAnchor.x, labelAnchor.y, tr.x, y + tr.y, tex.x + tex.w, tex.y, sizeVertex, isSDF, pixelOffsetBR.x, pixelOffsetTL.y, minFontScaleX, minFontScaleY, elevation);
-            addVertex(layoutVertexArray, labelAnchor.x, labelAnchor.y, bl.x, y + bl.y, tex.x, tex.y + tex.h, sizeVertex, isSDF, pixelOffsetTL.x, pixelOffsetBR.y, minFontScaleX, minFontScaleY, elevation);
-            addVertex(layoutVertexArray, labelAnchor.x, labelAnchor.y, br.x, y + br.y, tex.x + tex.w, tex.y + tex.h, sizeVertex, isSDF, pixelOffsetBR.x, pixelOffsetBR.y, minFontScaleX, minFontScaleY, elevation);
+            addVertex(layoutVertexArray, labelAnchor.x, labelAnchor.y, tl.x, y + tl.y, tex.x, tex.y, sizeVertex, isSDF, pixelOffsetTL.x, pixelOffsetTL.y, minFontScaleX, minFontScaleY, topHeight, topStem);
+            addVertex(layoutVertexArray, labelAnchor.x, labelAnchor.y, tr.x, y + tr.y, tex.x + tex.w, tex.y, sizeVertex, isSDF, pixelOffsetBR.x, pixelOffsetTL.y, minFontScaleX, minFontScaleY, topHeight, topStem);
+            addVertex(layoutVertexArray, labelAnchor.x, labelAnchor.y, bl.x, y + bl.y, tex.x, tex.y + tex.h, sizeVertex, isSDF, pixelOffsetTL.x, pixelOffsetBR.y, minFontScaleX, minFontScaleY, bottomHeight, bottomStem);
+            addVertex(layoutVertexArray, labelAnchor.x, labelAnchor.y, br.x, y + br.y, tex.x + tex.w, tex.y + tex.h, sizeVertex, isSDF, pixelOffsetBR.x, pixelOffsetBR.y, minFontScaleX, minFontScaleY, bottomHeight, bottomStem);
 
             addDynamicAttributes(arrays.dynamicLayoutVertexArray, labelAnchor, angle);
 

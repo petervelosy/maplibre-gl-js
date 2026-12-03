@@ -28,6 +28,9 @@ void main() {
     if (v_is_sdf == ICON) {
         vec2 tex_icon = v_data0.zw;
         fragColor = texture(u_texture_icon, tex_icon) * total_opacity;
+        if (fragColor.a < 0.004) {
+            discard;   // see symbol_icon.fragment.glsl
+        }
 
 #ifdef OVERDRAW_INSPECTOR
         fragColor = vec4(1.0);
@@ -70,6 +73,9 @@ void main() {
         fragColor = color_alpha_out_halo;
     } else {
         fragColor = color_alpha_out;
+    }
+    if (fragColor.a < 0.004) {
+        discard;   // see symbol_icon.fragment.glsl
     }
 
 #ifdef OVERDRAW_INSPECTOR
