@@ -53,6 +53,7 @@ import layerCompositeFrag from './glsl/layer_composite.fragment.glsl.g.ts';
 import layerCompositeVert from './glsl/layer_composite.vertex.glsl.g.ts';
 import rasterFrag from './glsl/raster.fragment.glsl.g.ts';
 import rasterVert from './glsl/raster.vertex.glsl.g.ts';
+import symbol3DVert from './glsl/_symbol_3d.vertex.glsl.g.ts';
 import symbolIconFrag from './glsl/symbol_icon.fragment.glsl.g.ts';
 import symbolIconVert from './glsl/symbol_icon.vertex.glsl.g.ts';
 import symbolSDFFrag from './glsl/symbol_sdf.fragment.glsl.g.ts';
@@ -149,9 +150,10 @@ export const shaders: {
     lineGradientSDF: prepare(lineGradientSDFFrag, lineGradientSDFVert),
     layerComposite: prepare(layerCompositeFrag, layerCompositeVert),
     raster: prepare(rasterFrag, rasterVert),
-    symbolIcon: prepare(symbolIconFrag, symbolIconVert),
-    symbolSDF: prepare(symbolSDFFrag, symbolSDFVert),
-    symbolTextAndIcon: prepare(symbolTextAndIconFrag, symbolTextAndIconVert),
+    // The fork's symbols in 3D: the functions the symbol vertex shaders share go in front of each.
+    symbolIcon: prepare(symbolIconFrag, `${symbol3DVert}\n${symbolIconVert}`),
+    symbolSDF: prepare(symbolSDFFrag, `${symbol3DVert}\n${symbolSDFVert}`),
+    symbolTextAndIcon: prepare(symbolTextAndIconFrag, `${symbol3DVert}\n${symbolTextAndIconVert}`),
     terrain: prepare(terrainFrag, terrainVert),
     terrainDepth: prepare(terrainDepthFrag, terrainVertDepth),
     terrainHeight: prepare(terrainHeightFrag, terrainHeightVert),

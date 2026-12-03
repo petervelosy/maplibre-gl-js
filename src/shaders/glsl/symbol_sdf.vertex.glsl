@@ -55,7 +55,8 @@ void main() {
     vec2 a_pxoffset = a_pixeloffset.xy / 16.0;
     vec2 a_minFontScale = a_pixeloffset.zw / 256.0;
 
-    float ele = a_height_offset + (u_height_anchor_ground ? get_elevation(a_pos) : 0.0);
+    float ground = u_height_anchor_ground ? get_elevation(a_pos) : 0.0;
+    float ele = a_height_offset + ground;
     highp float segment_angle = -a_projected_pos[2];
     float size;
 
@@ -84,6 +85,8 @@ void main() {
         gl_Position = vec4(-2., -2., -2., 1.);
         return;
     }
+    // Faint in the pass of `symbol-occlusion-opacity` that goes over everything.
+    total_opacity *= u_occlusion_fade;
 
     highp float camera_to_anchor_distance = projectedPoint.w;
     // If the label is pitched with the map, layout is done in pitched space,
@@ -148,7 +151,8 @@ void main() {
         finalPos = projectTileWithElevation(finalPos.xy, finalPos.z);
     }
     float gamma_scale = finalPos.w;
-    gl_Position = finalPos;
+    // `symbol-occlusion-opacity`: where it stands among the 3D layers.
+    gl_Position = symbolStandInDepth(finalPos, translated_a_pos, ground, a_height_offset);
 
     v_data0 = a_tex / u_texsize;
     v_data1 = vec3(gamma_scale, size, total_opacity);

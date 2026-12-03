@@ -5,7 +5,16 @@ import type {Context} from '../../webgl/context.ts';
 import type {UniformValues, UniformLocations} from '../uniform_binding.ts';
 import type {ProjectedCamera} from '../../camera/projected_camera.ts';
 
-export type SymbolIconUniformsType = {
+/**
+ * The Basilical fork's symbols in 3D, as MapLibre Native's fork draws them, in every symbol program
+ * (_symbol_3d.vertex.glsl): `symbol-occlusion-opacity`'s two passes.
+ */
+export type Symbol3DUniformsType = {
+    'u_occlusion': Uniform1i;
+    'u_occlusion_fade': Uniform1f;
+};
+
+export type SymbolIconUniformsType = Symbol3DUniformsType & {
     'u_is_size_zoom_constant': Uniform1i;
     'u_is_size_feature_constant': Uniform1i;
     'u_size_t': Uniform1f;
@@ -25,7 +34,7 @@ export type SymbolIconUniformsType = {
     'u_height_anchor_ground': Uniform1i;
 };
 
-export type SymbolSDFUniformsType = {
+export type SymbolSDFUniformsType = Symbol3DUniformsType & {
     'u_is_size_zoom_constant': Uniform1i;
     'u_is_size_feature_constant': Uniform1i;
     'u_size_t': Uniform1f;
@@ -48,7 +57,7 @@ export type SymbolSDFUniformsType = {
     'u_height_anchor_ground': Uniform1i;
 };
 
-export type symbolTextAndIconUniformsType = {
+export type symbolTextAndIconUniformsType = Symbol3DUniformsType & {
     'u_is_size_zoom_constant': Uniform1i;
     'u_is_size_feature_constant': Uniform1i;
     'u_size_t': Uniform1f;
@@ -72,7 +81,13 @@ export type symbolTextAndIconUniformsType = {
     'u_height_anchor_ground': Uniform1i;
 };
 
+const symbol3DUniforms = (context: Context, locations: UniformLocations): Symbol3DUniformsType => ({
+    'u_occlusion': new Uniform1i(context, locations.u_occlusion),
+    'u_occlusion_fade': new Uniform1f(context, locations.u_occlusion_fade),
+});
+
 const symbolIconUniforms = (context: Context, locations: UniformLocations): SymbolIconUniformsType => ({
+    ...symbol3DUniforms(context, locations),
     'u_is_size_zoom_constant': new Uniform1i(context, locations.u_is_size_zoom_constant),
     'u_is_size_feature_constant': new Uniform1i(context, locations.u_is_size_feature_constant),
     'u_size_t': new Uniform1f(context, locations.u_size_t),
@@ -93,6 +108,7 @@ const symbolIconUniforms = (context: Context, locations: UniformLocations): Symb
 });
 
 const symbolSDFUniforms = (context: Context, locations: UniformLocations): SymbolSDFUniformsType => ({
+    ...symbol3DUniforms(context, locations),
     'u_is_size_zoom_constant': new Uniform1i(context, locations.u_is_size_zoom_constant),
     'u_is_size_feature_constant': new Uniform1i(context, locations.u_is_size_feature_constant),
     'u_size_t': new Uniform1f(context, locations.u_size_t),
@@ -116,6 +132,7 @@ const symbolSDFUniforms = (context: Context, locations: UniformLocations): Symbo
 });
 
 const symbolTextAndIconUniforms = (context: Context, locations: UniformLocations): symbolTextAndIconUniformsType => ({
+    ...symbol3DUniforms(context, locations),
     'u_is_size_zoom_constant': new Uniform1i(context, locations.u_is_size_zoom_constant),
     'u_is_size_feature_constant': new Uniform1i(context, locations.u_is_size_feature_constant),
     'u_size_t': new Uniform1f(context, locations.u_size_t),
@@ -176,6 +193,9 @@ const symbolIconUniformValues = (
         'u_pitched_scale': pitchedScale,
         'u_is_offset': isOffset,
         'u_height_anchor_ground': +heightAnchorGround,
+        // Drawn once, over everything; draw_symbol.ts sets the passes of `symbol-occlusion-opacity`.
+        'u_occlusion': 0,
+        'u_occlusion_fade': 1,
     };
 };
 

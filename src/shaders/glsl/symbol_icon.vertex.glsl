@@ -40,7 +40,8 @@ void main() {
     vec2 a_pxoffset = a_pixeloffset.xy;
     vec2 a_minFontScale = a_pixeloffset.zw / 256.0;
 
-    float ele = a_height_offset + (u_height_anchor_ground ? get_elevation(a_pos) : 0.0);
+    float ground = u_height_anchor_ground ? get_elevation(a_pos) : 0.0;
+    float ele = a_height_offset + ground;
     highp float segment_angle = -a_projected_pos[2];
     float size;
 
@@ -66,6 +67,8 @@ void main() {
         gl_Position = vec4(-2., -2., -2., 1.);
         return;
     }
+    // Faint in the pass of `symbol-occlusion-opacity` that goes over everything.
+    v_total_opacity *= u_occlusion_fade;
 
     highp float camera_to_anchor_distance = projectedPoint.w;
     // See comments in symbol_sdf.vertex
@@ -121,7 +124,8 @@ void main() {
     if(u_pitch_with_map) {
         finalPos = projectTileWithElevation(finalPos.xy, finalPos.z);
     }
-    gl_Position = finalPos;
+    // `symbol-occlusion-opacity`: where it stands among the 3D layers.
+    gl_Position = symbolStandInDepth(finalPos, translated_a_pos, ground, a_height_offset);
 
     v_tex = a_tex / u_texsize;
 }

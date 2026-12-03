@@ -10,6 +10,7 @@ import {Painter} from '../../render/painter.ts';
 import {FrameRenderContext} from '../../render/frame_render_context.ts';
 import {Program} from '../program.ts';
 import {drawSymbols} from './draw_symbol.ts';
+import {DepthMode} from '../depth_mode.ts';
 import * as symbolProjection from '../../symbol/projection.ts';
 import {createIdentityMat4f32} from '../../util/util.ts';
 import {createFrameRenderData, createTestCamera} from '../../util/test/util.ts';
@@ -218,5 +219,66 @@ describe('drawSymbol', () => {
         drawSymbols(painterMock, tileManagerMock, layer, [tileId], frameRenderContext);
 
         expect(programMock.draw).toHaveBeenCalledTimes(0);
+    });
+});
+
+/** Draws one tile of an icon layer with `layout`, the fork's properties included, and returns each draw's depth mode and 3D uniforms. */
+function drawIcons(layout: Record<string, unknown>, data = createFrameRenderData()) {
+    const painterMock = new Painter(null);
+    painterMock.context = {gl: {LEQUAL: 0x0203}, activeTexture: {set: () => {}}} as any;
+    const frameRenderContext = new FrameRenderContext({projectedCamera: createProjectedCamera(), worldCoordinateHelper: mercatorWorldCoordinateHelper, terrain: null, data, context: painterMock.context, programCache: null, currentPass: 'translucent', projection: null});
+    frameRenderContext.setDepthRangeFor3D(4);
+
+    const layer = new SymbolStyleLayer({id: 'pins', source: 'sites', type: 'symbol', layout, paint: {}} as unknown as SymbolLayerSpecification, {});
+    layer.recalculate({zoom: 16, zoomHistory: {} as ZoomHistory} as EvaluationParameters, []);
+
+    const tileId = new OverscaledTileID(16, 0, 16, 0, 0);
+    tileId.terrainRttPosMatrix32f = createIdentityMat4f32();
+    const programMock = new Program(null, null, null, null, null, null, null, null);
+    const draws: Array<{depthMode: any; occlusion: number; fade: number}> = [];
+    vi.mocked(programMock.draw).mockImplementation((_context, _mode, depthMode, _stencil, _color, _cull, uniformValues: any) => {
+        draws.push({depthMode, occlusion: uniformValues['u_occlusion'], fade: uniformValues['u_occlusion_fade']});
+    });
+    vi.spyOn(frameRenderContext, 'useProgram').mockReturnValue(programMock);
+    const bucketMock = new SymbolBucket(null);
+    bucketMock.icon = {programConfigurations: {get: () => {}}, segments: {get: () => [1]}, hasVisibleVertices: true} as any;
+    bucketMock.iconSizeData = {kind: 'constant', layoutSize: 1};
+    const tile = new Tile(tileId, 256);
+    tile.imageAtlasTexture = {bind: () => {}} as any;
+    tile.getBucket = () => bucketMock;
+    tile.tileID = tileId;
+    const tileManagerMock = new TileManager(null, null, null);
+    tileManagerMock.map = {showCollisionBoxes: false} as any as Map;
+    tileManagerMock.getTile = () => tile;
+
+    drawSymbols(painterMock, tileManagerMock, layer, [tileId], frameRenderContext);
+    return {draws, frameRenderContext};
+}
+
+describe('symbol-occlusion-opacity', () => {
+    test('1, the default, draws the symbols once, over everything, as before', () => {
+        const {draws} = drawIcons({'icon-image': 'pin'});
+        expect(draws).toHaveLength(1);
+        expect(draws[0]).toMatchObject({occlusion: 0, fade: 1});
+    });
+
+    test('below 1, draws them faintly over everything, then in full where the 3D layers\' depth lets them through', () => {
+        const {draws, frameRenderContext} = drawIcons({'icon-image': 'pin', 'symbol-occlusion-opacity': 0.3});
+        expect(draws).toHaveLength(2);
+
+        expect(draws[0]).toMatchObject({occlusion: 1, fade: 0.3});
+        expect(draws[0].depthMode.func).toBe(DepthMode.disabled.func);
+        expect(draws[0].depthMode.mask).toBe(DepthMode.ReadOnly);
+
+        // Tested in the 3D layers' own depth range, so that its depth compares with theirs.
+        expect(draws[1]).toMatchObject({occlusion: 1, fade: 1});
+        expect(draws[1].depthMode.func).toBe(0x0203);
+        expect(draws[1].depthMode.range).toEqual(frameRenderContext.depthRangeFor3D);
+    });
+
+    test('is not drawn in 3D on the globe', () => {
+        const {draws} = drawIcons({'icon-image': 'pin', 'symbol-occlusion-opacity': 0.3}, {...createFrameRenderData(), isRenderingGlobe: true});
+        expect(draws).toHaveLength(1);
+        expect(draws[0]).toMatchObject({occlusion: 0, fade: 1});
     });
 });

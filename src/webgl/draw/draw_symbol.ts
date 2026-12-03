@@ -469,6 +469,18 @@ function drawLayerSymbols(
     const haloWidth = haloWidthProperty.constantOr(null) ?? Infinity;
     const isGlyphOverlap = layer.layout.get('text-letter-spacing').constantOr(0) * ONE_EM < 0 || haloWidth > 1;
 
+    // `symbol-occlusion-opacity` below 1, as MapLibre Native's fork draws it: the symbols take their place in 3D. They
+    // are drawn twice, first at that opacity over everything, then at full strength where nothing nearer stands in
+    // front of them, tested against the depth the 3D layers (extrusions, terrain) wrote into this same depth buffer,
+    // in their own depth range. A pin in a street behind a building reads as behind it, faintly through it. Not on
+    // the globe, whose projection is not the plain matrix the shader works the depth out with.
+    const occlusionOpacity = layer.layout.get('symbol-occlusion-opacity');
+    const passes: Array<{fade: number; depthMode: Readonly<DepthMode>}> = occlusionOpacity < 1 && !frameRenderContext.data.isRenderingGlobe ? [
+        {fade: occlusionOpacity, depthMode: DepthMode.disabled},
+        {fade: 1, depthMode: new DepthMode(gl.LEQUAL, DepthMode.ReadOnly, frameRenderContext.depthRangeFor3D)}
+    ] : [{fade: 1, depthMode}];
+    const occluded = passes.length > 1;
+
     for (const segmentState of tileRenderState) {
         const state = segmentState.state;
 
@@ -483,23 +495,27 @@ function drawLayerSymbols(
 
         const isHalo = state.isSDF && state.hasHalo;
         const twoPassHalo = isGlyphOverlap || state.hasCursiveText;
-        if (isHalo) {
+        for (const pass of passes) {
             const uniformValues = state.uniformValues;
-            uniformValues['u_is_halo'] = 1;
-            if (twoPassHalo){
-                // render halo in 2 pass (1 for the halo only, 1 for the text only)
-                uniformValues['u_is_plain'] = 0;
-                drawSymbolElements(state.buffers, segmentState.segments, layer, frameRenderContext, state.program, depthMode, stencilMode, colorMode, uniformValues, state.projectionData, segmentState.terrainData);
-                uniformValues['u_is_halo'] = 0;
-                uniformValues['u_is_plain'] = 1;
+            uniformValues['u_occlusion'] = +occluded;
+            uniformValues['u_occlusion_fade'] = pass.fade;
+            if (isHalo) {
+                uniformValues['u_is_halo'] = 1;
+                if (twoPassHalo){
+                    // render halo in 2 pass (1 for the halo only, 1 for the text only)
+                    uniformValues['u_is_plain'] = 0;
+                    drawSymbolElements(state.buffers, segmentState.segments, layer, frameRenderContext, state.program, pass.depthMode, stencilMode, colorMode, uniformValues, state.projectionData, segmentState.terrainData);
+                    uniformValues['u_is_halo'] = 0;
+                    uniformValues['u_is_plain'] = 1;
+                }
             }
-        }
 
-        drawSymbolElements(state.buffers, segmentState.segments, layer, frameRenderContext, state.program, depthMode, stencilMode, colorMode, state.uniformValues, state.projectionData, segmentState.terrainData);
+            drawSymbolElements(state.buffers, segmentState.segments, layer, frameRenderContext, state.program, pass.depthMode, stencilMode, colorMode, uniformValues, state.projectionData, segmentState.terrainData);
 
-        if (isHalo && !twoPassHalo) {
-            // for 1 pass halo rendering, restore the uniforms state
-            state.uniformValues['u_is_halo'] = 0;
+            if (isHalo && !twoPassHalo) {
+                // for 1 pass halo rendering, restore the uniforms state
+                uniformValues['u_is_halo'] = 0;
+            }
         }
     }
 }
