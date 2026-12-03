@@ -291,6 +291,38 @@ export const basilicalSpec: Record<string, Record<string, unknown>> = {
             "property-type": "data-driven"
         }
     },
+    "paint_line": {
+        "line-band-count": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "doc": "Set, the line is one of a bundle of this many bands side by side, touching, each `line-width` divided by this count wide: routes running together, one band per route. The line is drawn along its own centreline, `line-width` wide, and colours only its band, the slice of its width that `line-band-offset` says, so every band of a bundle keeps its distance from the centre through every join and cap, and the bundle turns as one line. The edges between bands are hard; only the bundle's outer edge is antialiased. Where two lines of a bundle meet at a corner, their caps are drawn under the lines, and the bands nearer the centre of their line over those farther out, so that each band meets its own through the corner as in a join; the round join of a turn sharper than 120 degrees draws its caps as the outside of the turn. A cap at the end of a line knows no turn: past a corner sharper than a right angle between two lines, a sliver of a band can show in the next. The bands of a ring (offsets 0 and 0.5, 1 and 1.5, 2 and 2.5) are drawn in one pass, so a bundle's bands are best all whole or all half numbers. 0 (the default) draws an ordinary line. Solid lines only: ignored for a dashed, gradient or pattern line, and with `line-gap-width` or `line-offset`.",
+            "transition": false,
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
+        "line-band-offset": {
+            "type": "number",
+            "default": 0,
+            "units": "bands",
+            "doc": "Which band of the bundle the line colours (`line-band-count`), as the band's centre's distance from the line's centre, in band widths: -0.5 and 0.5 for two bands, -1, 0 and 1 for three. Positive is to the right of the line's direction, as `line-offset` is. A band that reaches the line's edge is antialiased there; its other edges are hard.",
+            "transition": false,
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        }
+    },
     "paint_fill-extrusion": {
         "fill-extrusion-mask": {
             "type": "number",

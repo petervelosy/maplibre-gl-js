@@ -20,6 +20,13 @@ out highp float v_linesofar;
 out float v_surface_visibility;
 // line-terrain-alignment: surface. The point's place in its tile, where the fragment shader clips the line.
 out vec2 v_tile_pos;
+#ifdef LINE_BAND
+// line-band-count: the edges of the band this line colours, in pixels across the line from its centre, positive to the
+// side line-offset moves to. An edge at the line's own edge is left open, so that the edge is antialiased as a line's.
+out vec2 v_band;
+// In a round join, which side is outside the turn: 1 the side whose normal points up, 2 the other, 0 at an end.
+out float v_band_outside;
+#endif
 #ifdef GLOBE
 out float v_depth;
 #endif
@@ -30,6 +37,8 @@ out float v_depth;
 #pragma maplibre: define mediump float gapwidth
 #pragma maplibre: define lowp float offset
 #pragma maplibre: define mediump float width
+#pragma maplibre: define mediump float band_count
+#pragma maplibre: define mediump float band_offset
 
 void main() {
     #pragma maplibre: initialize highp vec4 color
@@ -38,6 +47,8 @@ void main() {
     #pragma maplibre: initialize mediump float gapwidth
     #pragma maplibre: initialize lowp float offset
     #pragma maplibre: initialize mediump float width
+    #pragma maplibre: initialize mediump float band_count
+    #pragma maplibre: initialize mediump float band_offset
 
     // Move vertex outside clip space to discard triangle when opacity is negligible
     if (opacity < 0.01) {
@@ -70,6 +81,29 @@ void main() {
 
     float inset = gapwidth + (gapwidth > 0.0 ? ANTIALIASING : 0.0);
     float outset = gapwidth + halfwidth * (gapwidth > 0.0 ? 2.0 : 1.0) + (halfwidth == 0.0 ? 0.0 : ANTIALIASING);
+    #ifdef LINE_BAND_RING
+    // The lines of a bundle are drawn ring by ring, from the bands farthest from their centre in, and this pass draws
+    // only its ring (draw_line.ts).
+    if (floor(abs(band_offset)) != LINE_BAND_RING) {
+        gl_Position = vec4(-2.0, -2.0, -2.0, 1.0);
+        return;
+    }
+    #endif
+    #ifdef LINE_BAND
+    // A band of a bundle: the line is drawn on its centreline, as wide as the bundle, and the fragment shader keeps
+    // its band. Its edge fades outwards, over a whole pixel past the width rather than half a pixel either side of it,
+    // so that a band drawn just wide enough for itself next to another band fades over that band and not over the
+    // map between them.
+    float bandWidth = width / max(band_count, 1.0);
+    float bandFrom = (band_offset - 0.5) * bandWidth;
+    float bandTo = (band_offset + 0.5) * bandWidth;
+    v_band = vec2(bandFrom <= -halfwidth + 0.01 ? -1.0e6 : bandFrom, bandTo >= halfwidth - 0.01 ? 1.0e6 : bandTo);
+    v_band_outside = float(a_data.z & 3u);
+    gapwidth = 0.0;
+    inset = 0.0;
+    offset = 0.0;
+    outset = halfwidth + 2.0 * ANTIALIASING;
+    #endif
 
     // Scale the extrusion vector down to a normal and then up by the line width
     // of this vertex.

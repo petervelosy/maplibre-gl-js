@@ -230,6 +230,41 @@ describe('LineBucket', () => {
         }
     });
 
+    test('LineBucket says which side is outside the turn of a round join, for line-band-count', () => {
+        const layer = new LineStyleLayer({id: 'test', type: 'line'} as LayerSpecification, {});
+        layer.recalculate({zoom: 0, zoomHistory: {} as ZoomHistory} as EvaluationParameters, []);
+        const outsides = (points: Point[]) => {
+            const bucket = new LineBucket({layers: [layer], overscaling: 1} as BucketParameters<LineStyleLayer>);
+            bucket.addLine(points, {type: 2, properties: {}} as BucketFeature, 'round', 'round', 2, 1.05, undefined, noSubdivision);
+            const {int16, uint8} = bucket.layoutVertexArray;
+            return Array.from({length: bucket.layoutVertexArray.length}, (_, i) => ({
+                cap: (int16[i * 5] & 1) === 1,
+                up: (int16[i * 5 + 1] & 1) === 1,
+                extrude: new Point(uint8[i * 10 + 4] - 128, uint8[i * 10 + 5] - 128),
+                outside: uint8[i * 10 + 6] & 3
+            }));
+        };
+
+        // A hairpin, turning back on itself: its round join is two caps, and every vertex of them says the side of the
+        // vertices whose normal points up (1) or the other (2) is outside the turn, away from the way back.
+        for (const way of [[new Point(0, 0), new Point(1000, 0), new Point(0, 100)], [new Point(0, 100), new Point(1000, 100), new Point(0, 0)]]) {
+            const vertices = outsides(way);
+            const join = vertices.filter((v) => v.outside);
+            expect(join).toHaveLength(8);
+            // Where the line turns towards: the inside of the turn.
+            const inward = way[2].sub(way[1]).unit().sub(way[1].sub(way[0]).unit());
+            for (const v of join.filter((v) => !v.cap)) {
+                // Where each segment ends at the join, its outside is extruded away from the inside of the turn.
+                const outside = v.up === (v.outside === 1);
+                expect(v.extrude.x * inward.x + v.extrude.y * inward.y < 0).toBe(outside);
+            }
+            // The caps at the ends of the line cannot know.
+            expect(vertices.filter((v) => !v.outside)).toHaveLength(vertices.length - 8);
+        }
+        // A gentler turn is a fan, drawn on the outside, and says nothing.
+        expect(outsides([new Point(0, 0), new Point(1000, 0), new Point(1000, 1000)]).some((v) => v.outside)).toBe(false);
+    });
+
     test('LineBucket stores how much shorter a dashed offset line is on the inside of a turn', () => {
         const layer = new LineStyleLayer({id: 'test', type: 'line', source: 'test', paint: {'line-dasharray': [2, 2], 'line-offset': 4}}, {});
         layer.recalculate({zoom: 0, zoomHistory: {} as ZoomHistory} as EvaluationParameters, []);

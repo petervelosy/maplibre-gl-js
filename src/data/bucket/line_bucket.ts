@@ -61,6 +61,12 @@ const EXTRUDE_SCALE = 63;
 const COS_HALF_SHARP_CORNER = Math.cos(75 / 2 * (Math.PI / 180));
 const SHARP_CORNER_OFFSET = 15;
 
+// Which side of the line is outside the turn of a round join, in the low bits of `a_data.z`: the side of the vertices
+// whose normal points up (`up` in addHalfVertex), or the other. The fan of a smaller turn is drawn on that side; a
+// round join is two caps, and line-band-count draws each cap's bands as the outside of the turn's.
+const JOIN_OUTSIDE_UP = 1;
+const JOIN_OUTSIDE_DOWN = 2;
+
 // Angle per triangle for approximating round line joins.
 const DEG_PER_TRIANGLE = 20;
 
@@ -556,20 +562,23 @@ export class LineBucket implements Bucket {
                 this.addCurrentVertex(currentVertex, joinNormal, offset, offset, segment, false, offsetNormal);
 
             } else if (currentJoin === 'round') {
+                // A round join, two caps, says which side is outside the turn, for line-band-count; a cap at the end
+                // of the line cannot know.
+                const outside = middleVertex ? (lineTurnsLeft ? JOIN_OUTSIDE_UP : JOIN_OUTSIDE_DOWN) : 0;
 
                 if (prevVertex) {
                     // Close previous segment with butt
-                    this.addCurrentVertex(currentVertex, prevNormal, 0, 0, segment, false, offsetNormal, offsetFallback);
+                    this.addCurrentVertex(currentVertex, prevNormal, 0, 0, segment, false, offsetNormal, offsetFallback, outside);
 
                     // Add round cap or linejoin at end of segment
-                    this.addCurrentVertex(currentVertex, prevNormal, 1, 1, segment, true, offsetNormal, offsetFallback);
+                    this.addCurrentVertex(currentVertex, prevNormal, 1, 1, segment, true, offsetNormal, offsetFallback, outside);
                 }
                 if (nextVertex) {
                     // Add round cap before first segment
-                    this.addCurrentVertex(currentVertex, nextNormal, -1, -1, segment, true, offsetNormal, offsetFallback);
+                    this.addCurrentVertex(currentVertex, nextNormal, -1, -1, segment, true, offsetNormal, offsetFallback, outside);
 
                     // Start next segment with a butt
-                    this.addCurrentVertex(currentVertex, nextNormal, 0, 0, segment, false, offsetNormal, offsetFallback);
+                    this.addCurrentVertex(currentVertex, nextNormal, 0, 0, segment, false, offsetNormal, offsetFallback, outside);
                 }
             }
 
@@ -598,8 +607,9 @@ export class LineBucket implements Bucket {
      * the two offset segments meet, on the angle bisector `miterLength` away, so every vertex of a join shares that
      * vector. Defaults to the vertex normal, which is where a vertex outside a join belongs.
      * @param offsetFallback - how far to ease `offsetNormal` back to the vertex normal, see {@link OFFSET_FALLBACK_START}
+     * @param outside - in a round join, which side is outside the turn ({@link JOIN_OUTSIDE_UP}), else 0
      */
-    addCurrentVertex(p: Point, normal: Point, endLeft: number, endRight: number, segment: Segment, round: boolean = false, offsetNormal: Point = normal, offsetFallback: number = 0): void {
+    addCurrentVertex(p: Point, normal: Point, endLeft: number, endRight: number, segment: Segment, round: boolean = false, offsetNormal: Point = normal, offsetFallback: number = 0, outside: number = 0): void {
         // left and right extrude vectors, perpendicularly shifted by endLeft/endRight
         const leftX = normal.x + normal.y * endLeft;
         const leftY = normal.y - normal.x * endLeft;
@@ -609,8 +619,8 @@ export class LineBucket implements Bucket {
         const offsetX = offsetNormal.x + (normal.x - offsetNormal.x) * offsetFallback;
         const offsetY = offsetNormal.y + (normal.y - offsetNormal.y) * offsetFallback;
 
-        this.addHalfVertex(p, leftX, leftY, offsetX, offsetY, round, false, segment);
-        this.addHalfVertex(p, rightX, rightY, -offsetX, -offsetY, round, true, segment);
+        this.addHalfVertex(p, leftX, leftY, offsetX, offsetY, round, false, segment, outside);
+        this.addHalfVertex(p, rightX, rightY, -offsetX, -offsetY, round, true, segment, outside);
 
         // There is a maximum "distance along the line" that we can store in the buffers.
         // When we get close to the distance, reset it to zero and add the vertex again with
@@ -619,7 +629,7 @@ export class LineBucket implements Bucket {
         if (this.distance > MAX_LINE_DISTANCE / 2 && this.totalDistance === 0) {
             this.distance = 0;
             this.updateScaledDistance();
-            this.addCurrentVertex(p, normal, endLeft, endRight, segment, round, offsetNormal, offsetFallback);
+            this.addCurrentVertex(p, normal, endLeft, endRight, segment, round, offsetNormal, offsetFallback, outside);
         }
     }
 
@@ -634,8 +644,9 @@ export class LineBucket implements Bucket {
      * @param round - whether this is a round cap
      * @param up - whether this is the vertex on the positive side of the normal
      * @param segment - the segment object to add the vertex to
+     * @param outside - in a round join, which side is outside the turn ({@link JOIN_OUTSIDE_UP}), else 0
      */
-    addHalfVertex({x, y}: Point, extrudeX: number, extrudeY: number, offsetX: number, offsetY: number, round: boolean, up: boolean, segment: Segment): void {
+    addHalfVertex({x, y}: Point, extrudeX: number, extrudeY: number, offsetX: number, offsetY: number, round: boolean, up: boolean, segment: Segment, outside: number = 0): void {
         const totalDistance = this.lineClips ? this.scaledDistance * (MAX_LINE_DISTANCE - 1) : this.scaledDistance;
         // scale down so that we can store longer distances while sacrificing precision.
         const linesofarScaled = totalDistance * LINE_DISTANCE_SCALE;
@@ -649,8 +660,9 @@ export class LineBucket implements Bucket {
             // add 128 to store a byte in an unsigned byte
             Math.round(EXTRUDE_SCALE * extrudeX) + 128,
             Math.round(EXTRUDE_SCALE * extrudeY) + 128,
-            // The lower 6 bits of `linesofarScaled`, past the two unused bits of `z`, then the upper 8
-            (linesofarScaled & 0x3F) << 2,
+            // The lower 6 bits of `linesofarScaled`, past the two bits of `z` that say which side is outside a
+            // round join, then the upper 8
+            ((linesofarScaled & 0x3F) << 2) | outside,
             linesofarScaled >> 6,
             // a_offset_normal
             Math.round(EXTRUDE_SCALE * offsetX),

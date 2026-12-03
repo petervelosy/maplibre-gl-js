@@ -25,6 +25,7 @@ import type {Tile} from '../../tile/tile.ts';
 import type {Context} from '../context.ts';
 import type {ProgramConfiguration} from '../../data/program_configuration.ts';
 import type {RGBAImage} from '../../util/image.ts';
+import type {ColorMode} from '../color_mode.ts';
 
 type GradientTexture = {
     texture?: Texture;
@@ -181,7 +182,6 @@ function drawLineTiles(
     const image = patternProperty.constantOr(1 as any);
 
     const gradient = layer.paint.get('line-gradient');
-    const crossfade = layer.getCrossfadeParameters();
 
     let programId: string;
     if (image) programId = 'linePattern';
@@ -190,9 +190,42 @@ function drawLineTiles(
     else if (gradient) programId = 'lineGradient';
     else programId = 'line';
 
+    // `line-band-count`: the bands of a bundle, on the plain line program only. Where two lines of a bundle meet at a
+    // corner, each is drawn to the end of its way, past the corner's bisector, and on the inside of the turn its
+    // bands overlap the other's: the band nearer the centre of its own line is the right one there, as it is in a
+    // mitred join. So the caps first, under everything, then the lines ring by ring from the outside in: the bands
+    // at 2 and 2.5 band widths from their centre, then 1 and 1.5, then 0 and 0.5. A bundle has either the whole or
+    // the half numbers, so no two of its bands share a ring.
+    const banded = programId === 'line' && layer.paint.get('line-band-count').constantOr(1) !== 0;
+    const passes = banded ?
+        [['#define LINE_BAND', '#define LINE_BAND_CAPS'], ...[2, 1, 0].map((ring) => ['#define LINE_BAND', `#define LINE_BAND_RING ${ring}.0`])] :
+        [[]];
+    for (const defines of passes) {
+        drawLinePass(painter, tileManager, layer, coords, frameRenderContext, programId, onSurface, depthMode, colorMode, defines);
+    }
+}
+
+function drawLinePass(
+    painter: Painter,
+    tileManager: TileManager,
+    layer: LineStyleLayer,
+    coords: OverscaledTileID[],
+    frameRenderContext: FrameRenderContext,
+    programId: string,
+    onSurface: boolean,
+    depthMode: Readonly<DepthMode>,
+    colorMode: Readonly<ColorMode>,
+    defines: string[]
+) {
     const context = frameRenderContext.context;
     const gl = context.gl;
     const projectedCamera = frameRenderContext.projectedCamera;
+    const dasharrayProperty = layer.paint.get('line-dasharray');
+    const dasharray = dasharrayProperty.constantOr(1 as any);
+    const patternProperty = layer.paint.get('line-pattern');
+    const image = patternProperty.constantOr(1 as any);
+    const gradient = layer.paint.get('line-gradient');
+    const crossfade = layer.getCrossfadeParameters();
 
     let firstTile = true;
 
@@ -206,7 +239,7 @@ function drawLineTiles(
 
         const programConfiguration = bucket.programConfigurations.get(layer.id);
         const prevProgram = context.program.get();
-        const program = frameRenderContext.useProgram(programId, programConfiguration, false, onSurface ? ['#define LINE_SURFACE'] : []);
+        const program = frameRenderContext.useProgram(programId, programConfiguration, false, onSurface ? ['#define LINE_SURFACE', ...defines] : defines);
         const programChanged = firstTile || program.program !== prevProgram;
         const terrainData = frameRenderContext.getTerrainDataForTile(coord);
 
