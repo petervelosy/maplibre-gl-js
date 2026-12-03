@@ -113,6 +113,18 @@ export class LineStyleLayer extends StyleLayer {
         return polygonIntersectsBufferedMultiLine(translatedPolygon, geometry, halfWidth);
     }
 
+    /**
+     * Whether the line is drawn in 3D on the terrain surface (`line-terrain-alignment: surface`) rather than into the
+     * image draped over it: a solid line only, as in MapLibre Native's fork; a dashed, gradient or pattern line is
+     * draped.
+     */
+    isOnTerrainSurface(): boolean {
+        return this.layout?.get('line-terrain-alignment') === 'surface' &&
+            !this.paint.get('line-dasharray').constantOr(1 as any) &&
+            !this.paint.get('line-pattern').constantOr(1 as any) &&
+            !this.paint.get('line-gradient');
+    }
+
     isTileClipped(): boolean {
         return true;
     }

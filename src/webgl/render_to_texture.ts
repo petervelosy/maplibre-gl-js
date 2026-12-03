@@ -13,6 +13,7 @@ import type {Texture} from './texture.ts';
 import type {StyleLayer} from '../style/style_layer.ts';
 import type {Painter} from '../render/painter.ts';
 import type {FrameRenderContext} from '../render/frame_render_context.ts';
+import type {LineStyleLayer} from '../style/style_layer/line_style_layer.ts';
 
 /**
  * lookup table which layers should rendered to texture
@@ -39,6 +40,8 @@ function rttFingerprintKey(layer: StyleLayer): string | undefined {
  */
 function isRenderedToTexture(layer: StyleLayer): boolean {
     if (isCustomStyleLayer(layer)) return layer.implementation.renderToTerrainTile !== undefined;
+    // A line on the terrain surface (`line-terrain-alignment: surface`) is drawn in 3D after the terrain.
+    if (layer.type === 'line' && (layer as LineStyleLayer).isOnTerrainSurface?.()) return false;
     return LAYERS_TO_TEXTURES[layer.type] === true;
 }
 
@@ -146,7 +149,7 @@ export class RenderToTexture {
         for (const layerId of this._renderableLayerIds) {
             const layer = style._layers[layerId];
             const source = layer.source;
-            if (source && LAYERS_TO_TEXTURES[layer.type]) rttSourceIds.add(source);
+            if (source && isRenderedToTexture(layer)) rttSourceIds.add(source);
         }
 
         this._coordsAscending = {};

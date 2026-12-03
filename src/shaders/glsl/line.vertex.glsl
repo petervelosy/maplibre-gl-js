@@ -16,6 +16,8 @@ out vec2 v_normal;
 out vec2 v_width2;
 out float v_gamma_scale;
 out highp float v_linesofar;
+// line-terrain-alignment: surface. 0 where the terrain hides the line.
+out float v_surface_visibility;
 #ifdef GLOBE
 out float v_depth;
 #endif
@@ -83,10 +85,52 @@ void main() {
     #ifdef GLOBE
     v_depth = gl_Position.z / gl_Position.w;
     #endif
+    v_surface_visibility = 1.0;
 
     // calculate how much the perspective view squishes or stretches the extrude
+    // Nested #ifdef: the shader minifier keeps the line break after #ifdef, #else and #endif only.
     #ifdef TERRAIN3D
+    #ifdef LINE_SURFACE
+        // line-terrain-alignment: surface, as MapLibre Native's fork draws it. The point stands on the ground under
+        // it, and the line is as wide on the screen as its width says, whichever way the ground faces: drawn into the
+        // drape instead, a line across a steep slope was stretched up the slope with the image.
+        vec2 at = pos + u_translation;
+        float ele = get_elevation(at);
+        vec4 centre = projectTileWithElevation(at, ele);
+        vec2 centreNDC = centre.xy / centre.w;
+        // The line's direction on the ground, at right angles to its normal (the same for both its sides), and
+        // where a step of a pixel's length along it and along the tile's axes goes on the screen.
+        vec2 lineNormal = a_extrude * normal.y;
+        float normalLength = length(lineNormal);
+        vec2 along = normalLength > 0.0 ? vec2(-lineNormal.y, lineNormal.x) / normalLength : vec2(0.0);
+        vec4 a1 = projectTileWithElevation(at + along / u_ratio, ele);
+        vec4 x1 = projectTileWithElevation(at + vec2(1.0, 0.0) / u_ratio, ele);
+        vec4 y1 = projectTileWithElevation(at + vec2(0.0, 1.0) / u_ratio, ele);
+        vec2 screenAlong = (a1.xy / a1.w - centreNDC) * u_units_to_pixels;
+        vec2 sx = (x1.xy / x1.w - centreNDC) * u_units_to_pixels;
+        vec2 sy = (y1.xy / y1.w - centreNDC) * u_units_to_pixels;
+        float screenLength = length(screenAlong);
+        // The normal on the screen, on the same side of the line as on the ground: the screen mirrors the ground
+        // where the view does, and the tile's axes on the screen tell which way round it is, so the lanes of
+        // line-offset keep their order.
+        float handed = (sx.x * sy.y - sx.y * sy.x) < 0.0 ? -1.0 : 1.0;
+        vec2 screenNormal = screenLength > 0.0 ? vec2(screenAlong.y, -screenAlong.x) / screenLength * handed : vec2(0.0);
+        // The width and line-offset in pixels, as long as the extrusion is (longer than 1 at a mitred join).
+        float extrusion = length(a_extrude * scale);
+        vec2 extrudePixels = screenNormal * normal.y * outset * extrusion + screenNormal * offset * extrusion;
+        gl_Position = centre + vec4(extrudePixels / u_units_to_pixels * centre.w, 0.0, 0.0);
+        v_gamma_scale = 1.0;
+        // Hidden where the terrain is in front of it, tested with a little room in depth: the mesh between its
+        // vertices is not quite the DEM the line is lifted from, so tested at the ground itself it flickered as the
+        // map moved. The room is the depth of the point six pixels' height above it on the screen, 30 to 200 m.
+        vec4 metreUp = projectTileWithElevation(at, ele + 1.0);
+        float pixelsPerMetre = length((metreUp.xy / metreUp.w - centreNDC) * u_units_to_pixels);
+        float clearance = clamp(6.0 / max(pixelsPerMetre, 0.03), 30.0, 200.0);
+        vec4 lifted = projectTileWithElevation(at, ele + clearance);
+        v_surface_visibility = depthOpacity(vec3(centreNDC, lifted.z / lifted.w));
+    #else
         v_gamma_scale = 1.0; // not needed, because this is done automatically via the mesh
+    #endif
     #else
         float extrude_length_without_perspective = length(dist);
         float extrude_length_with_perspective = length((projected_with_extrude.xy - projected_no_extrude.xy) / projected_with_extrude.w * u_units_to_pixels);

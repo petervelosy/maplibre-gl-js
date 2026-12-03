@@ -168,7 +168,10 @@ function drawLineTiles(
     coords: OverscaledTileID[],
     frameRenderContext: FrameRenderContext
 ) {
-    const depthMode = frameRenderContext.getDepthModeForSublayer(0, DepthMode.ReadOnly);
+    // A line on the terrain surface (`line-terrain-alignment: surface`): drawn after the terrain, with its own test
+    // against the terrain's depth in the shader, as MapLibre Native's fork draws it.
+    const onSurface = !!frameRenderContext.terrain && !frameRenderContext.isRenderingToTexture && layer.isOnTerrainSurface();
+    const depthMode = onSurface ? DepthMode.disabled : frameRenderContext.getDepthModeForSublayer(0, DepthMode.ReadOnly);
     const colorMode = frameRenderContext.colorModeForRenderPass();
 
     const dasharrayProperty = layer.paint.get('line-dasharray');
@@ -202,7 +205,7 @@ function drawLineTiles(
 
         const programConfiguration = bucket.programConfigurations.get(layer.id);
         const prevProgram = context.program.get();
-        const program = frameRenderContext.useProgram(programId, programConfiguration);
+        const program = frameRenderContext.useProgram(programId, programConfiguration, false, onSurface ? ['#define LINE_SURFACE'] : []);
         const programChanged = firstTile || program.program !== prevProgram;
         const terrainData = frameRenderContext.getTerrainDataForTile(coord);
 
