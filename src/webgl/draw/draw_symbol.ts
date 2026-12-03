@@ -440,7 +440,9 @@ function drawLayerSymbols(
             hasCursiveText: isText && bucket.hasCursiveText
         };
 
-        if (hasSortKey && bucket.canOverlap) {
+        // A bucket placed by its key and drawn by the screen (the fork's `viewport-y` with a key) is one segment, in
+        // the order sortFeatures gave it.
+        if (hasSortKey && bucket.canOverlap && !bucket.placesByKey) {
             sortFeaturesByKey = true;
             const oldSegments = buffers.segments.get();
             for (const segment of oldSegments) {

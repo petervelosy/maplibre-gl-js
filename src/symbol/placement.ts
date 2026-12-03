@@ -516,7 +516,9 @@ export class Placement {
             showCollisionBoxes
         };
 
-        if (zOrderByViewportY) {
+        // Fork: with a sort key as well, placement keeps to the key (the order of the bucket's symbols), and only the
+        // drawing goes by the screen (see `SymbolBucket.placesByKey`).
+        if (zOrderByViewportY && !bucket.placesByKey) {
             if (bucketPart.symbolInstanceStart !== 0) throw new Error('bucket.bucketInstanceId should be 0');
             const symbolIndexes = bucket.getSortedSymbolIndexes(-this.projectedCamera.bearingInRadians);
             for (let i = symbolIndexes.length - 1; i >= 0; --i) {

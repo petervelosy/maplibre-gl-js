@@ -154,3 +154,53 @@ describe('symbol-z-offset', () => {
         expect(groundBox[1] - liftedBox[1]).toBeGreaterThan(20);
     });
 });
+
+describe('symbol-z-order: viewport-y with a symbol-sort-key', () => {
+    // Three pins down the screen, the farthest (top) the least important: key order differs from screen order.
+    const sites: Site[] = [
+        {x: 0, y: 100, properties: {rank: 2}},
+        {x: 0, y: 300, properties: {rank: 0}},
+        {x: 0, y: 200, properties: {rank: 1}}
+    ];
+    const byKey = {'symbol-sort-key': ['get', 'rank'], 'symbol-z-order': 'viewport-y', 'icon-allow-overlap': true};
+
+    test('lays the symbols out in key order, in one segment drawn by the screen', () => {
+        const {bucket} = pinTile(sites, byKey);
+        expect(bucket.placesByKey).toBe(true);
+        expect(bucket.sortFeaturesByY).toBe(true);
+        expect(bucket.sortFeaturesByKey).toBe(false);
+        expect([0, 1, 2].map(i => bucket.symbolInstances.get(i).anchorY)).toEqual([300, 200, 100]);
+        expect(bucket.icon.segments.get()).toHaveLength(1);
+        expect(bucket.sortKeyRanges).toHaveLength(0);
+    });
+
+    test('draws the farthest first, so that the nearest is on top', () => {
+        const {bucket} = pinTile(sites, byKey);
+        bucket.sortFeatures(0);
+        // Features by their index in the source: the one at y 100 (index 0) at the back, the one at 300 in front.
+        expect(bucket.featureSortOrder).toEqual([0, 2, 1]);
+    });
+
+    test('places the symbols in key order', () => {
+        const {tile, layer} = pinTile(sites, byKey);
+        const {placed} = place(tile, layer, {pitch: 0});
+        // The boxes are on the screen: the order they were placed in, down the screen, is the key's.
+        const ys = placed.map(box => (box[1] + box[3]) / 2);
+        expect(ys[0]).toBeGreaterThan(ys[1]);
+        expect(ys[1]).toBeGreaterThan(ys[2]);
+    });
+
+    test('of two that collide, the one with the lower key takes its place, wherever it is on the screen', () => {
+        // The farther one (higher on the screen) is the more important: upstream placed the nearer first.
+        const colliding: Site[] = [{x: 0, y: 100, properties: {rank: 0}}, {x: 0, y: 110, properties: {rank: 1}}];
+        const keyed = pinTile(colliding, {'symbol-sort-key': ['get', 'rank'], 'symbol-z-order': 'viewport-y'});
+        const keyedPlacement = place(keyed.tile, keyed.layer, {pitch: 0}).placement;
+        const placedAt = (bucket: SymbolBucket, placement: Placement) =>
+            [0, 1].filter(i => placement.placements[bucket.symbolInstances.get(i).crossTileID].icon).map(i => bucket.symbolInstances.get(i).anchorY);
+        expect(placedAt(keyed.bucket, keyedPlacement)).toEqual([100]);
+
+        const upstream = pinTile(colliding, {'symbol-z-order': 'viewport-y'});
+        const upstreamPlacement = place(upstream.tile, upstream.layer, {pitch: 0}).placement;
+        expect(placedAt(upstream.bucket, upstreamPlacement)).toEqual([110]);
+    });
+});

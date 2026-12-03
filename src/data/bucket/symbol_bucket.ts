@@ -350,6 +350,11 @@ export class SymbolBucket implements Bucket {
     fadeStartTime: number;
     sortFeaturesByKey: boolean;
     sortFeaturesByY: boolean;
+    /**
+     * The Basilical fork, as MapLibre Native's fork has it: placed in the order of `symbol-sort-key`, drawn by the
+     * screen (`symbol-z-order: viewport-y` with a key).
+     */
+    placesByKey: boolean;
     canOverlap: boolean;
     sortedAngle: number;
     featureSortOrder: number[];
@@ -404,8 +409,13 @@ export class SymbolBucket implements Bucket {
             layout.get('text-ignore-placement') ||
             layout.get('icon-ignore-placement');
         this.sortFeaturesByKey = zOrder !== 'viewport-y' && !sortKey.isConstant();
+        // Fork: `symbol-z-order: viewport-y` with a `symbol-sort-key` places by the key and draws by the screen: the
+        // symbols are laid out in key order, so placement takes them that way, and drawn from the back of the view
+        // to the front, so the nearer of two overlapping symbols is on top. Upstream drops the key altogether. The
+        // overlap condition is dropped too: a layer may overlap through negative padding alone.
+        this.placesByKey = zOrder === 'viewport-y' && !sortKey.isConstant();
         const zOrderByViewportY = zOrder === 'viewport-y' || (zOrder === 'auto' && !this.sortFeaturesByKey);
-        this.sortFeaturesByY = zOrderByViewportY && this.canOverlap;
+        this.sortFeaturesByY = this.placesByKey || (zOrderByViewportY && this.canOverlap);
 
         if (layout.get('symbol-placement') === 'point') {
             this.writingModes = layout.get('text-writing-mode').map(wm => WritingMode[wm]);
@@ -547,7 +557,7 @@ export class SymbolBucket implements Bucket {
             if (!text && !icon) {
                 continue;
             }
-            const sortKey = this.sortFeaturesByKey ?
+            const sortKey = this.sortFeaturesByKey || this.placesByKey ?
                 symbolSortKey.evaluate(evaluationFeature, {}, canonical) :
                 undefined;
 
@@ -588,11 +598,16 @@ export class SymbolBucket implements Bucket {
             this.features = mergeLines(this.features);
         }
 
-        if (this.sortFeaturesByKey) {
+        if (this.sortFeaturesByKey || this.placesByKey) {
             this.features.sort((a, b) => {
-                // a.sortKey is always a number when sortFeaturesByKey is true
+                // a.sortKey is always a number when sortFeaturesByKey or placesByKey is true
                 return (a.sortKey as number) - (b.sortKey as number);
             });
+        }
+        // In key order now; no key from here on, so that the buffers stay one segment, which is what drawing by the
+        // screen sorts (`sortFeatures`).
+        if (this.placesByKey) {
+            for (const feature of this.features) feature.sortKey = undefined;
         }
     }
 
