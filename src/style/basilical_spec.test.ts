@@ -121,4 +121,11 @@ describe('the fork\'s style properties', () => {
             layers: [{id: 'routes', type: 'line', source: 'trails', 'source-layer': 'trails', paint: {'line-band-count': -2}}]} as any);
         expect(errors.map((e) => e.message)).toEqual([expect.stringContaining('-2 is less than the minimum value 0')]);
     });
+
+    test('the terrain\'s shadow-color and highlight-color are valid on the terrain, and checked as colours', () => {
+        const style = (terrain: object) => ({version: 8, sources: {dem: {type: 'raster-dem', tiles: ['https://example.org/{z}/{x}/{y}.webp']}},
+            terrain: {source: 'dem', ...terrain}, layers: []});
+        expect(validateStyle(style({'shadow-color': '#5b4b3a', 'highlight-color': 'rgba(255, 250, 240, 0.5)'}) as any)).toEqual([]);
+        expect(validateStyle(style({'shadow-color': 'dark'}) as any).map((e) => e.message)).toEqual([expect.stringContaining('shadow-color')]);
+    });
 });

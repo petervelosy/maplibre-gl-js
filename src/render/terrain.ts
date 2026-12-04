@@ -12,6 +12,7 @@ import {isInBoundsForZoomLngLat} from '../util/world_bounds.ts';
 import {NORTH_POLE_Y, SOUTH_POLE_Y} from './subdivision.ts';
 import {TerrainCoverage, type TerrainCoverageIndex} from './terrain_coverage.ts';
 import {mercatorWorldCoordinateHelper} from '../geo/mercator_coordinate.ts';
+import {Color} from '@maplibre/maplibre-gl-style-spec';
 
 import type {LngLat} from '../geo/lng_lat.ts';
 import type {Tile} from '../tile/tile.ts';
@@ -123,6 +124,12 @@ export class Terrain {
      */
     exaggeration: number;
     /**
+     * The colours the ground's own light shades and lights it with (`shadow-color` and `highlight-color`, the fork's,
+     * see basilical_spec.ts), each as strong as its alpha; transparent, the default, leaves the ground unlit, as before.
+     */
+    shadowColor: Color;
+    highlightColor: Color;
+    /**
      * to not see pixels in the render-to-texture tiles it is good to render them bigger
      * this number is the multiplicator (must be a power of 2) for the current tileSize.
      * So to get good results with not too much memory footprint a value of 2 should be fine.
@@ -171,6 +178,9 @@ export class Terrain {
         this.tileManager = new TerrainTileManager(tileManager);
         this.options = options;
         this.exaggeration = typeof options.exaggeration === 'number' ? options.exaggeration : 1.0;
+        const lit = options as TerrainSpecification & {'shadow-color'?: string; 'highlight-color'?: string};
+        this.shadowColor = Color.parse(lit['shadow-color']) ?? Color.transparent;
+        this.highlightColor = Color.parse(lit['highlight-color']) ?? Color.transparent;
         this._terrainSkirtLength = terrainSkirtLength;
         this.qualityFactor = 2;
         this.meshSize = 128;

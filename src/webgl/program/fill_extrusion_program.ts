@@ -75,6 +75,19 @@ const fillExtrusionPatternUniforms = (context: Context, locations: UniformLocati
     'u_fade': new Uniform1f(context, locations.u_fade)
 });
 
+/**
+ * The direction towards the style's light in tile coordinates (x east, y south, z up), turned with the camera where the
+ * light is anchored to the viewport. The 3D terrain is lit by it too, so the ground and the buildings agree.
+ */
+export function lightDirection(projectedCamera: ProjectedCamera, light: Readonly<LightPropsPossiblyEvaluated>): vec3 {
+    const lightPos = sphericalToCartesian(light.position);
+    const lightMat = mat3.create();
+    if (light.anchor === 'viewport') {
+        mat3.fromRotation(lightMat, projectedCamera.bearingInRadians);
+    }
+    return vec3.transformMat3(lightPos, lightPos, lightMat);
+}
+
 const fillExtrusionUniformValues = (
     projectedCamera: ProjectedCamera,
     light: Readonly<LightPropsPossiblyEvaluated>,
@@ -82,12 +95,7 @@ const fillExtrusionUniformValues = (
     translate: [number, number],
     pixelRatio: number = 1
 ): UniformValues<FillExtrusionUniformsType> => {
-    const lightPos = sphericalToCartesian(light.position);
-    const lightMat = mat3.create();
-    if (light.anchor === 'viewport') {
-        mat3.fromRotation(lightMat, projectedCamera.bearingInRadians);
-    }
-    vec3.transformMat3(lightPos, lightPos, lightMat);
+    const lightPos = lightDirection(projectedCamera, light);
     const transformedLightPos = getCameraMath(projectedCamera).transformLightDirection(projectedCamera, lightPos);
 
     const lightColor = light.color;

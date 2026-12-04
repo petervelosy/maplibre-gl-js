@@ -8,6 +8,18 @@
 import {latest} from '@maplibre/maplibre-gl-style-spec';
 
 export const basilicalSpec: Record<string, Record<string, unknown>> = {
+    "terrain": {
+        "shadow-color": {
+            "type": "color",
+            "default": "transparent",
+            "doc": "The colour the 3D terrain's faces turned from the root `light` are shaded towards, as strongly as its alpha. Each fragment is lit by its own surface, from the elevation data at its full resolution, with the light's `anchor`, `position`, `color` and `intensity` that also light `fill-extrusion` layers; level ground keeps its colour. Transparent, the default, with a transparent `highlight-color`, leaves the terrain unlit."
+        },
+        "highlight-color": {
+            "type": "color",
+            "default": "transparent",
+            "doc": "The colour, times the root `light`'s `color`, the 3D terrain's faces turned towards the light are brightened towards, as strongly as its alpha. See `shadow-color`."
+        }
+    },
     "layout_fill-extrusion": {
         "fill-extrusion-roof-shape": {
             "type": "enum",

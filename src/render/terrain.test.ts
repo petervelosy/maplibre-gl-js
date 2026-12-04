@@ -1,5 +1,6 @@
 import {describe, beforeEach, afterEach, test, expect, vi} from 'vitest';
 import Point from '@mapbox/point-geometry';
+import {Color} from '@maplibre/maplibre-gl-style-spec';
 import {Terrain} from './terrain.ts';
 import {sampleAt, type TerrainCoverageIndex} from './terrain_coverage.ts';
 import {Context} from '../webgl/context.ts';
@@ -48,6 +49,17 @@ describe('Terrain', () => {
         terrain.tileManager.getSource = () => ({minzoom: 0, maxzoom: 22}) as any;
         return {terrain, camera: projectedCamera, worldCoordinateHelper: context.worldCoordinateHelper};
     }
+
+    test('the ground\'s light: unlit unless the terrain has shadow-color or highlight-color', () => {
+        const painter = {context: new Context(gl), width: 512, height: 512} as any as Painter;
+        const tileManager = {_source: {tileSize: 512, minzoom: 0, maxzoom: 22}} as TileManager;
+        const unlit = new Terrain(painter, tileManager, {source: 'dem'});
+        expect(unlit.shadowColor).toEqual(Color.transparent);
+        expect(unlit.highlightColor).toEqual(Color.transparent);
+        const lit = new Terrain(painter, tileManager, {source: 'dem', 'shadow-color': '#5b4b3a', 'highlight-color': 'rgba(255, 250, 240, 0.5)'} as TerrainSpecification);
+        expect(lit.shadowColor).toEqual(Color.parse('#5b4b3a'));
+        expect(lit.highlightColor.a).toBe(0.5);
+    });
 
     test('screenPointToMercatorCoordinate returns the terrain hit instead of the flat plane', () => {
         const {terrain, camera: projectedCamera, worldCoordinateHelper} = createFlatTerrain(1000);

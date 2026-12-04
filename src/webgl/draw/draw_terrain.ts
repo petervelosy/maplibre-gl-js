@@ -5,11 +5,14 @@ import {CullFaceMode} from '../cull_face_mode.ts';
 import {Color} from '@maplibre/maplibre-gl-style-spec';
 import {ColorMode} from '../color_mode.ts';
 import {getCameraMath} from '../../camera/camera_math_factory.ts';
+import {lightDirection} from '../program/fill_extrusion_program.ts';
+import {circumferenceAtLatitude, latFromMercatorY} from '../../geo/mercator_coordinate.ts';
 
 import type {FrameRenderContext} from '../../render/frame_render_context.ts';
 import type {Terrain, TerrainHeightMapTarget} from '../../render/terrain.ts';
 import type {Tile} from '../../tile/tile.ts';
 import type {Painter} from '../../render/painter.ts';
+import type {TerrainLight} from '../program/terrain_program.ts';
 
 /**
  * Redraw the Depth Framebuffer
@@ -47,6 +50,9 @@ function drawTerrain(painter: Painter, terrain: Terrain, tiles: Tile[], frameRen
     const colorMode = frameRenderContext.colorModeForRenderPass();
     const depthMode = frameRenderContext.getDepthModeFor3D();
     const program = frameRenderContext.useProgram('terrain');
+    // The style's light, as the extrusions take it; without one the ground is left unlit.
+    const light = frameRenderContext.data.light;
+    const lit = light !== undefined;
 
     context.bindFramebuffer.set(null);
     context.viewport.set([0, 0, painter.width, painter.height]);
@@ -59,7 +65,19 @@ function drawTerrain(painter: Painter, terrain: Terrain, tiles: Tile[], frameRen
         texture.bind(gl.LINEAR, gl.CLAMP_TO_EDGE, gl.LINEAR_MIPMAP_LINEAR);
         const eleDelta = terrain.getSkirtLength(projectedCamera.zoom);
         const fogMatrix = getCameraMath(projectedCamera).calculateFogMatrix(projectedCamera, tile.tileID.toUnwrapped());
-        const uniformValues = terrainUniformValues(eleDelta, fogMatrix, frameRenderContext.data.sky, projectedCamera.pitch, isRenderingGlobe);
+        // One DEM pixel on the ground at the drawn tile's middle, in metres: the DEM tile's pixels over its width.
+        const {z, y} = tile.tileID.canonical;
+        const demZoom = terrainData.tile?.tileID.canonical.z ?? z;
+        const demPixelSize = circumferenceAtLatitude(latFromMercatorY((y + 0.5) / (1 << z))) / (2 ** demZoom * terrainData.u_terrain_dim);
+        const terrainLight: TerrainLight = {
+            demPixelSize,
+            direction: lit ? lightDirection(projectedCamera, light) : [0, 0, 1],
+            intensity: lit ? light.intensity : 0,
+            color: lit ? light.color : Color.white,
+            shadowColor: lit ? terrain.shadowColor : Color.transparent,
+            highlightColor: lit ? terrain.highlightColor : Color.transparent
+        };
+        const uniformValues = terrainUniformValues(eleDelta, fogMatrix, frameRenderContext.data.sky, projectedCamera.pitch, isRenderingGlobe, terrainLight);
         const projectionData = frameRenderContext.getProjectionDataForTile(tile.tileID, {applyTerrainMatrix: false});
         program.draw(context, gl.TRIANGLES, depthMode, StencilMode.disabled, colorMode, CullFaceMode.backCCW, uniformValues, terrainData, projectionData, 'terrain', mesh.vertexBuffer, mesh.indexBuffer, mesh.segments);
     }
