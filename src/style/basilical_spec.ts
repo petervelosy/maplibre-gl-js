@@ -218,6 +218,19 @@ export const basilicalSpec: Record<string, Record<string, unknown>> = {
         }
     },
     "layout_symbol": {
+        "symbol-extrusion-anchor": {
+            "type": "string",
+            "default": "",
+            "doc": "The id of the extrusion a point-placed symbol stands on: on 3D terrain, every fill-extrusion feature of that id (`promoteId`) is raised by the ground under the symbol's anchor, in every tile and at every zoom, as the symbol is, so a pin lifted by `symbol-z-offset` to its building's height stands on its roof wherever the ground under the building's middle lies higher or lower than under the pin. A feature no symbol of a layer that sets this stands on is raised as before. Empty (the default) names none.",
+            "expression": {
+                "interpolated": false,
+                "parameters": [
+                    "zoom",
+                    "feature"
+                ]
+            },
+            "property-type": "data-driven"
+        },
         "symbol-z-lift": {
             "type": "number",
             "default": 0,

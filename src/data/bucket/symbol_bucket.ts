@@ -375,6 +375,11 @@ export class SymbolBucket implements Bucket {
     placesByKey: boolean;
     /** The fork's `symbol-stem-base` is set: point symbols stand on stems, whose quads go before each icon's own. */
     hasStems: boolean;
+    /**
+     * The fork's `symbol-extrusion-anchor`: the extrusions its symbols stand on, by id, and where each symbol's anchor
+     * is, in tile units. On terrain those extrusions are raised by the ground there (`ExtrusionAnchorPoints`).
+     */
+    extrusionAnchors: Array<{key: string; x: number; y: number}>;
     canOverlap: boolean;
     sortedAngle: number;
     featureSortOrder: number[];
@@ -409,6 +414,7 @@ export class SymbolBucket implements Bucket {
         this.hasRTLText = false;
         this.hasCursiveText = false;
         this.maxHeightOffset = 0;
+        this.extrusionAnchors = [];
         this.sortKeyRanges = [];
 
         this.collisionCircleArray = [];

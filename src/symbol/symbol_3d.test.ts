@@ -279,6 +279,21 @@ describe('symbol-stem-base', () => {
     });
 });
 
+describe('symbol-extrusion-anchor', () => {
+    test('records the extrusion each point symbol stands on, by id, and where its anchor is', () => {
+        const {bucket} = pinTile([{x: 100, y: 200, properties: {id: 'way/1'}}, {x: 300, y: 400}],
+            {'symbol-extrusion-anchor': ['coalesce', ['get', 'id'], '']});
+        expect(bucket.extrusionAnchors).toEqual([{key: 'way/1', x: 100, y: 200}]);
+    });
+
+    test('is for point symbols only', () => {
+        const {bucket} = pinTile([{x: 0, y: 1000, line: true, properties: {id: 'way/1'}}],
+            {'symbol-extrusion-anchor': ['get', 'id'], 'symbol-placement': 'line'});
+        expect(bucket.symbolInstances.length).toBeGreaterThan(0);
+        expect(bucket.extrusionAnchors).toEqual([]);
+    });
+});
+
 describe('symbol-z-lift', () => {
     test('is a length on the screen in metres per unit of a symbol\'s depth: a pixel is 1 / pixelsPerMeter metres at the centre', () => {
         const {projectedCamera} = createTestCamera({width: 512, height: 512, center: [16.37, 48.21], zoom: 16, pitch: 60});

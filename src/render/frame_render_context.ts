@@ -8,6 +8,7 @@ import {shaders} from '../shaders/shaders.ts';
 import {MercatorShaderDefine, MercatorShaderVariantKey} from '../geo/projection/mercator_projection.ts';
 import {getCameraMath} from '../camera/camera_math_factory.ts';
 
+import type {ExtrusionAnchorPoints} from '../webgl/draw/draw_fill_extrusion.ts';
 import type {Terrain, TerrainData} from './terrain.ts';
 import type {RendererProjectionData} from '../geo/projection/projection_data.ts';
 import type {CanonicalTileID, OverscaledTileID} from '../tile/tile_id.ts';
@@ -102,6 +103,11 @@ export class FrameRenderContext {
     isRenderingToTexture: boolean = false;
     /** Whether a layer composite has already sampled the shared scratch FBO in this frame. */
     layerCompositeSampled: boolean = false;
+    /**
+     * Where the symbols of `symbol-extrusion-anchor` stand, by the id of the extrusion each stands on, in world units:
+     * on terrain those extrusions are raised by the ground there (`updateTerrainAnchors`). Null without terrain.
+     */
+    extrusionAnchorPoints: ExtrusionAnchorPoints | null = null;
     readonly projectedCamera: ProjectedCamera;
     /** The world mapping the camera was projected with. */
     readonly worldCoordinateHelper: WorldCoordinateHelper;

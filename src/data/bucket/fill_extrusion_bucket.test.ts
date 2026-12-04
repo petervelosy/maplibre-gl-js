@@ -3,7 +3,9 @@ import Point from '@mapbox/point-geometry';
 import {FillExtrusionBucket, TERRAIN_ANCHORED_CENTROID} from './fill_extrusion_bucket.ts';
 import {EXTENT} from '../extent.ts';
 import {OverscaledTileID} from '../../tile/tile_id.ts';
-import {updateTerrainAnchors} from '../../webgl/draw/draw_fill_extrusion.ts';
+import {updateTerrainAnchors, collectExtrusionAnchorPoints, type ExtrusionAnchorPoints} from '../../webgl/draw/draw_fill_extrusion.ts';
+import {MercatorCoordinate} from '../../geo/mercator_coordinate.ts';
+import {FeaturePositionMap} from '../feature_position_map.ts';
 import {FillExtrusionStyleLayer} from '../../style/style_layer/fill_extrusion_style_layer.ts';
 import {type CreateBucketParameters, createPopulateOptions, getFeaturesFromLayer, loadVectorTile} from '../../../test/unit/lib/tile.ts';
 
@@ -15,6 +17,7 @@ import type {VectorTileLayerLike} from '@maplibre/vt-pbf';
 import type {IndexedFeature} from '../bucket.ts';
 import type {TileManager} from '../../tile/tile_manager.ts';
 import type {FrameRenderContext} from '../../render/frame_render_context.ts';
+import type {Style} from '../../style/style.ts';
 
 function createFillExtrusionBucket({id, layout, paint, globalState, availableImages}: CreateBucketParameters): FillExtrusionBucket {
     const layer = new FillExtrusionStyleLayer({
@@ -133,6 +136,68 @@ describe('FillExtrusionBucket', () => {
                     expect(bucket.centroidVertexArray.int16[i * 2 + 1]).toBe(321);   // 160.3 m to the half metre
                 }
             }
+        });
+
+        describe('symbol-extrusion-anchor', () => {
+            /** The ground rises 10 m eastwards across each z18 tile. */
+            const ground = (lngLat: {lng: number; lat: number}) => 100 + MercatorCoordinate.fromLngLat(lngLat).x * 2 ** 18 * 10;
+            const world = (tileX: number, x: number, y: number): [number, number] => [(tileX * EXTENT + x) / EXTENT / 2 ** 18, y / EXTENT / 2 ** 18];
+            /** Draws the buckets, one per tile from x 0 eastwards, with the symbols standing at `points`. */
+            const draw = (buckets: FillExtrusionBucket[], points: ExtrusionAnchorPoints | null) => {
+                const tiles = buckets.map((bucket, x) => ({tileID: new OverscaledTileID(18, 0, 18, x, 0), buckets: {buildings: bucket}, getBucket: () => bucket}));
+                const tileManager = {getIds: () => tiles.map((_, i) => String(i)), getTileByID: (id: string) => tiles[+id],
+                    getTile: (coord: OverscaledTileID) => tiles[coord.canonical.x]} as unknown as TileManager;
+                const context = {terrain: {getElevationForLngLat: ground}, projectedCamera: {tileZoom: 18}, extrusionAnchorPoints: points} as unknown as FrameRenderContext;
+                updateTerrainAnchors(tileManager, buckets[0].layers[0], tiles.map((t) => t.tileID), context);
+            };
+            const populated = (features: IndexedFeature[], x: number) => {
+                const bucket = populate(features, x);
+                (bucket as any).centroidVertexBuffer = {updateData: () => {}};
+                // As the main thread has it: indexed by id.
+                const {programConfigurations} = bucket;
+                programConfigurations._featureMap = FeaturePositionMap.deserialize(FeaturePositionMap.serialize(programConfigurations._featureMap, []));
+                return bucket;
+            };
+            const centroids = (bucket: FillExtrusionBucket, id: string) => bucket.programConfigurations._featureMap.getPositions(id)
+                .flatMap(({start, end}) => Array.from(bucket.centroidVertexArray.int16.slice(start * 2, end * 2)));
+            const square = [[100, 100], [500, 100], [500, 500], [100, 500], [100, 100]];
+
+            test('the symbols stand where their anchors are, over the tiles loaded; the same map while the tiles are the same', () => {
+                const pins = {id: 'pins', type: 'symbol', source: 'sites', _unevaluatedLayout: {hasValue: (name: string) => name === 'symbol-extrusion-anchor'}};
+                const bucket = {layerIds: ['pins'], extrusionAnchors: [{key: 'way/2', x: 400, y: 450}]};
+                const tile = {uid: 7, tileID: new OverscaledTileID(18, 0, 18, 1, 0), getBucket: () => bucket};
+                const style = {_order: ['pins'], _layers: {pins}, tileManagers: {sites: {getIds: () => ['a'], getTileByID: () => tile}}} as unknown as Style;
+                const collected = collectExtrusionAnchorPoints(style, undefined);
+                expect([...collected.points]).toEqual([['way/2', world(1, 400, 450)]]);
+                expect(collectExtrusionAnchorPoints(style, collected)).toBe(collected);
+            });
+
+            test('a feature within its tile is raised by the ground under the symbol that stands on it, and as before when none does', () => {
+                const bucket = populated([feature(0, 'way/2', square)], 0);
+                const before = centroids(bucket, 'way/2');
+                expect(before[0]).toBe(300);   // its own centroid
+
+                draw([bucket], new Map([['way/2', world(0, 400, 450)]]));
+                const standing = centroids(bucket, 'way/2');
+                const half = Math.round(ground(new MercatorCoordinate(...world(0, 400, 450)).toLngLat()) * 2);
+                for (let i = 0; i < standing.length; i += 2) expect([standing[i], standing[i + 1]]).toEqual([TERRAIN_ANCHORED_CENTROID, half]);
+
+                draw([bucket], new Map());
+                expect(centroids(bucket, 'way/2')).toEqual(before);
+            });
+
+            test('a feature reaching past its tile is raised in every tile by the ground under the symbol, not the middle of its box', () => {
+                const west = populated([feature(0, 'way/1', westOfEdge)], 0);
+                const east = populated([feature(0, 'way/1', eastOfEdge)], 1);
+                const point = world(1, 2500, 200);
+                draw([west, east], new Map([['way/1', point]]));
+                const half = Math.round(ground(new MercatorCoordinate(...point).toLngLat()) * 2);
+                for (const bucket of [west, east]) expect(bucket.terrainAnchors[0].written).toBe(half);
+
+                draw([west, east], null);
+                const middle = Math.round(ground(new MercatorCoordinate(...world(0, (7000 + EXTENT + 3000) / 2, 200)).toLngLat()) * 2);
+                for (const bucket of [west, east]) expect(bucket.terrainAnchors[0].written).toBe(middle);
+            });
         });
     });
 });

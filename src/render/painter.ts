@@ -14,6 +14,7 @@ import {Texture} from '../webgl/texture.ts';
 import {Color} from '@maplibre/maplibre-gl-style-spec';
 import {selectDebugSource, webglDrawFunctions, type DrawFunctions} from '../webgl/draw/index.ts';
 import {layerBlendsInShader} from '../webgl/draw/draw_layer_composite.ts';
+import {collectExtrusionAnchorPoints} from '../webgl/draw/draw_fill_extrusion.ts';
 import {Mesh} from './mesh.ts';
 import {FrameRenderContext, type FrameRenderData} from './frame_render_context.ts';
 import {updateFrameUniformBuffer} from '../webgl/frame_uniform_buffer.ts';
@@ -115,6 +116,8 @@ export class Painter {
     // of the terrain depth framebuffer.
     // every time the camera-matrix changes the depth framebuffer will be redrawn.
     terrainFacilitator: {depthDirty: boolean; matrix: mat4; renderTime: number};
+    /** The last frame's points the symbols of `symbol-extrusion-anchor` stand at, kept while their tiles are the same. */
+    extrusionAnchorPoints: ReturnType<typeof collectExtrusionAnchorPoints> | undefined;
 
     constructor(gl: WebGL2RenderingContext) {
         this.drawFunctions = webglDrawFunctions;
@@ -249,6 +252,11 @@ export class Painter {
             currentPass: 'offscreen',
             projection: style.projection
         });
+
+        if (frameRenderContext.terrain) {
+            this.extrusionAnchorPoints = collectExtrusionAnchorPoints(style, this.extrusionAnchorPoints);
+            frameRenderContext.extrusionAnchorPoints = this.extrusionAnchorPoints.points;
+        }
 
         this.lineAtlas = style.lineAtlas;
         this.patternAtlas = style.patternAtlas;

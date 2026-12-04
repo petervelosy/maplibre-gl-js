@@ -575,6 +575,11 @@ function addSymbol(bucket: SymbolBucket,
     if (elevation > bucket.maxHeightOffset) {
         bucket.maxHeightOffset = elevation;
     }
+    // `symbol-extrusion-anchor`: the extrusion this symbol stands on is raised on terrain by the ground under its anchor.
+    if (layer.layout.get('symbol-placement') === 'point') {
+        const extrusion = layer.layout.get('symbol-extrusion-anchor').evaluate(feature, {}, canonical);
+        if (extrusion) bucket.extrusionAnchors.push({key: extrusion, x: anchor.x, y: anchor.y});
+    }
 
     let textCollisionFeature, iconCollisionFeature, verticalTextCollisionFeature, verticalIconCollisionFeature;
 
