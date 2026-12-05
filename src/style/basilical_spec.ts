@@ -295,6 +295,38 @@ export const basilicalSpec: Record<string, Record<string, unknown>> = {
             },
             "property-type": "data-driven"
         },
+        "symbol-local-scale": {
+            "type": "number",
+            "default": 1,
+            "minimum": 0,
+            "maximum": 1,
+            "doc": "Below 1, a point-placed symbol is drawn smaller the farther it stands up a tilted view, down to this factor of its size, and collides at the size it is drawn at, so that more of the far symbols fit. How far it stands is how far its local zoom (see `symbol-local-minzoom`) is below the map's zoom, and `symbol-local-scale-range` says over which distances it shrinks. The factor multiplies whatever the perspective already does to the symbol's size; icon and text shrink together about the anchor, with their offsets and `icon-text-fit` padding. It is worked out from the distance in every frame and in every placement, so a symbol grows smoothly as it comes nearer, without steps. On a flat map every symbol is at the map's zoom and keeps its size. Symbols placed along lines ignore it. 1 (the default) leaves every symbol at its size.",
+            "expression": {
+                "interpolated": true,
+                "parameters": [
+                    "zoom"
+                ]
+            },
+            "property-type": "data-constant"
+        },
+        "symbol-local-scale-range": {
+            "type": "array",
+            "value": "number",
+            "length": 2,
+            "default": [
+                0.5,
+                2
+            ],
+            "units": "zooms",
+            "doc": "Where `symbol-local-scale` takes effect, as two distances in zooms below the map's zoom: a symbol whose local zoom is less than the first below it keeps its size, one more than the second below it is drawn at `symbol-local-scale`, and in between the factor eases from one to the other, its rate of change rising and falling smoothly at both ends. One zoom below the map's is twice the centre's distance from the camera.",
+            "expression": {
+                "interpolated": true,
+                "parameters": [
+                    "zoom"
+                ]
+            },
+            "property-type": "data-constant"
+        },
         "symbol-occlusion-opacity": {
             "type": "number",
             "default": 1,

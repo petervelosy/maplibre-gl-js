@@ -96,3 +96,17 @@ highp vec4 symbolStandOnStem(highp vec4 position, highp vec2 pos, highp float gr
     }
     return vec4(position.xy, (depth * 2.0 - 1.0) * position.w, position.w);
 }
+
+// `symbol-local-scale` and `symbol-local-scale-range` (the Basilical fork): the factor, the start and the end of the
+// range, in zooms below the map's (symbol_local_scale.ts). A factor of 1 leaves every symbol at its size.
+uniform highp vec3 u_local_scale;
+
+// The factor a symbol at clip depth `w` is drawn at: 1 nearer than the start, the factor beyond the end, eased
+// between (smoothstep, so its growth has no kink). log2(w / the centre's w) is the map's zoom less the symbol's local
+// zoom. The same function as localScaleAt in symbol_local_scale.ts, which placement sizes the boxes by.
+highp float symbolLocalScale(highp float w) {
+    if (u_local_scale.x >= 1.0 || w <= 0.0) {
+        return 1.0;
+    }
+    return mix(1.0, u_local_scale.x, smoothstep(u_local_scale.y, u_local_scale.z, log2(w / u_camera_to_center_distance)));
+}

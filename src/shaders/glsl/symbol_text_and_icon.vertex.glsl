@@ -119,6 +119,12 @@ void main() {
         size *= perspective_ratio;
     }
 
+    // `symbol-local-scale` (the Basilical fork): smaller the farther up a tilted view, on top of the perspective, the
+    // text-fit padding and the smallest a fitted icon may be (a_minFontScale) with it, so the whole symbol shrinks
+    // about its anchor as placement shrinks its boxes.
+    highp float local_scale = symbolLocalScale(camera_to_anchor_distance);
+    size *= local_scale;
+
     float fontScale = size / 24.0;
 
     highp float symbol_rotation = 0.0;

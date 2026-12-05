@@ -121,6 +121,12 @@ void main() {
         size *= perspective_ratio;
     }
 
+    // `symbol-local-scale` (the Basilical fork): smaller the farther up a tilted view, on top of the perspective, the
+    // text-fit padding and the smallest a fitted icon may be (a_minFontScale) with it, so the whole symbol shrinks
+    // about its anchor as placement shrinks its boxes.
+    highp float local_scale = symbolLocalScale(camera_to_anchor_distance);
+    size *= local_scale;
+
     float fontScale = u_is_text ? size / 24.0 : size;
 
     highp float symbol_rotation = 0.0;
@@ -160,7 +166,7 @@ void main() {
     }
 #endif
 
-    vec4 finalPos = u_coord_matrix * vec4(projected_pos.xy / projected_pos.w + rotation_matrix * (a_offset / 32.0 * max(a_minFontScale, fontScale) + a_pxoffset) * projectionScaling, z, 1.0);
+    vec4 finalPos = u_coord_matrix * vec4(projected_pos.xy / projected_pos.w + rotation_matrix * (a_offset / 32.0 * max(a_minFontScale * local_scale, fontScale) + a_pxoffset * local_scale) * projectionScaling, z, 1.0);
     if(u_pitch_with_map) {
         finalPos = projectTileWithElevation(finalPos.xy, finalPos.z);
     }

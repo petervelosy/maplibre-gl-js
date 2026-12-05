@@ -13,6 +13,7 @@ import {getAnchorAlignment, WritingMode} from '../../symbol/shaping.ts';
 import {getGlCoordMatrix, getPerspectiveRatio, getPitchedLabelPlaneMatrix, hideGlyphs, projectWithMatrix, projectTileCoordinatesToClipSpace, projectTileCoordinatesToLabelPlane, type SymbolProjectionContext, updateLineLabels, elevationAt} from '../../symbol/projection.ts';
 import {translatePosition} from '../../util/util.ts';
 import {symbolLiftMetresPerDepth} from '../../symbol/symbol_elevation.ts';
+import {localScaleAtDepth, localScaleOf, type LocalScale} from '../../symbol/symbol_local_scale.ts';
 import ONE_EM from '../../symbol/one_em.ts';
 import {
     type SymbolIconUniformsType,
@@ -157,7 +158,7 @@ function updateVariableAnchors(coords: OverscaledTileID[],
             const translation = translatePosition(projectedCamera, tile, translate, translateAnchor);
             updateVariableAnchorsForBucket(bucket, rotateWithMap, pitchWithMap, variableOffsets,
                 projectedCamera, pitchedLabelPlaneMatrix, tileScale, size, updateTextFitIcon, translation, coord.toUnwrapped(), getElevation,
-                layer.layout.get('symbol-height-anchor') === 'ground');
+                layer.layout.get('symbol-height-anchor') === 'ground', localScaleOf(layer.layout));
         }
     }
 }
@@ -202,7 +203,8 @@ function updateVariableAnchorsForBucket(
     translation: [number, number],
     unwrappedTileID: UnwrappedTileID,
     getElevation: GetElevation | undefined,
-    heightAnchorGround: boolean) {
+    heightAnchorGround: boolean,
+    localScale: LocalScale | null) {
     const placedSymbols = bucket.text.placedSymbolArray;
     const dynamicTextLayoutVertexArray = bucket.text.dynamicLayoutVertexArray;
     const dynamicIconLayoutVertexArray = bucket.icon.dynamicLayoutVertexArray;
@@ -239,7 +241,9 @@ function updateVariableAnchorsForBucket(
                 projectTileCoordinatesToClipSpace(tileAnchor.x, tileAnchor.y, projectionContext) :
                 projectTileCoordinatesToLabelPlane(tileAnchor.x, tileAnchor.y, projectionContext);
             const perspectiveRatio = getPerspectiveRatio(projectedCamera.cameraToCenterDistance, projectedAnchor.signedDistanceFromCamera);
-            let renderTextSize = evaluateSizeForFeature(bucket.textSizeData, size, symbol) * perspectiveRatio / ONE_EM;
+            // With `symbol-local-scale` the text is smaller, and so is its shift from the anchor, as in the shaders.
+            const localScaleFactor = localScaleAtDepth(projectedAnchor.signedDistanceFromCamera, projectedCamera.cameraToCenterDistance, localScale);
+            let renderTextSize = evaluateSizeForFeature(bucket.textSizeData, size, symbol) * perspectiveRatio * localScaleFactor / ONE_EM;
             if (pitchWithMap) {
                 // Go from size in pixels to equivalent size in tile units
                 renderTextSize *= bucket.tilePixelRatio / tileScale;
@@ -489,6 +493,9 @@ function drawLayerSymbols(
     // `symbol-z-lift`: a point symbol stands that much higher, a length on the screen turned into metres for this
     // view, as placement lifts it (symbolLiftMetresPerDepth).
     const zLift = layer.layout.get('symbol-placement') === 'point' ? symbolLiftMetresPerDepth(projectedCamera, layer.layout.get('symbol-z-lift')) : 0;
+    // `symbol-local-scale`: smaller the farther off, as placement sizes the boxes (symbol_local_scale.ts).
+    const localScale = localScaleOf(layer.layout);
+    const localScaleUniform: [number, number, number] = localScale ? [localScale.scale, localScale.from, localScale.to] : [1, 0, 1];
 
     for (const segmentState of tileRenderState) {
         const state = segmentState.state;
@@ -509,6 +516,7 @@ function drawLayerSymbols(
             uniformValues['u_occlusion'] = +occluded;
             uniformValues['u_occlusion_fade'] = pass.fade;
             uniformValues['u_z_lift'] = zLift;
+            uniformValues['u_local_scale'] = localScaleUniform;
             if (isHalo) {
                 uniformValues['u_is_halo'] = 1;
                 if (twoPassHalo){

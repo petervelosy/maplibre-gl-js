@@ -94,6 +94,39 @@ describe('the fork\'s style properties', () => {
         expect(errors.map((e) => e.message)).toEqual([expect.stringContaining('number expected')]);
     });
 
+    test('symbol-local-scale and symbol-local-scale-range are valid, follow the zoom, and leave every symbol at its size by default', () => {
+        const layout = {'icon-image': 'pin', 'symbol-local-scale': ['interpolate', ['linear'], ['zoom'], 14, 1, 17, 0.6],
+            'symbol-local-scale-range': [0.2, 1.4]};
+        const errors = validateStyle({version: 8, sources: {heritage: {type: 'vector', tiles: ['https://example.org/{z}/{x}/{y}.pbf']}},
+            layers: [{id: 'pins', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout},
+                {id: 'cards', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout: {'symbol-local-scale': 0.5}}]} as any);
+        expect(errors).toEqual([]);
+
+        const pins = createStyleLayer({id: 'pins', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout} as any, {}) as SymbolStyleLayer;
+        pins.recalculate(new EvaluationParameters(15.5), []);
+        expect(pins.layout.get('symbol-local-scale')).toBeCloseTo(0.8, 10);
+        expect(pins.layout.get('symbol-local-scale-range')).toEqual([0.2, 1.4]);
+
+        const plain = createStyleLayer({id: 'plain', type: 'symbol', source: 'heritage', 'source-layer': 'heritage'} as any, {}) as SymbolStyleLayer;
+        plain.recalculate(new EvaluationParameters(15), []);
+        expect(plain.layout.get('symbol-local-scale')).toBe(1);
+        expect(plain.layout.get('symbol-local-scale-range')).toEqual([0.5, 2]);
+    });
+
+    test('symbol-local-scale is a factor from 0 to 1, and its range two numbers', () => {
+        const errors = validateStyle({version: 8, sources: {heritage: {type: 'vector', tiles: ['https://example.org/{z}/{x}/{y}.pbf']}},
+            layers: [{id: 'a', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout: {'symbol-local-scale': 1.5}},
+                {id: 'b', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout: {'symbol-local-scale': -0.1}},
+                {id: 'c', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout: {'symbol-local-scale-range': [1]}},
+                {id: 'd', type: 'symbol', source: 'heritage', 'source-layer': 'heritage', layout: {'symbol-local-scale': ['get', 'size']}}]} as any);
+        expect(errors.map((e) => e.message)).toEqual([
+            expect.stringContaining('1.5 is greater than the maximum value 1'),
+            expect.stringContaining('-0.1 is less than the minimum value 0'),
+            expect.stringContaining('array length 2 expected, length 1 found'),
+            expect.stringContaining('data expressions not supported')
+        ]);
+    });
+
     test('line-local-minzoom is valid, evaluates on a route, is unset by default and is not transitioned', () => {
         const paint = {'line-local-minzoom': ['case', ['==', ['get', 'rid'], 7], -100, ['step', ['coalesce', ['get', 'level'], 3], 0, 2, 10, 3, 12]]};
         const errors = validateStyle({version: 8, sources: {trails: {type: 'vector', tiles: ['https://example.org/{z}/{x}/{y}.pbf']}},
