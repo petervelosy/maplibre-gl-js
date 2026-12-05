@@ -32,6 +32,18 @@ import type {GetElevation} from '../geo/world_types.ts';
 // stability, but it's expensive.
 export const viewportPadding = 100;
 
+/**
+ * How large a symbol is drawn for its distance, which its boxes follow: by MapLibre's perspective ratio, unless its layer
+ * has an `icon-offset`, whose symbols the shaders draw without it (`u_is_offset`), and by `symbol-local-scale` (the
+ * Basilical fork).
+ */
+export type SymbolSizing = {
+    perspective: boolean;
+    localScale: LocalScale | null;
+};
+
+const perspectiveSizing: SymbolSizing = {perspective: true, localScale: null};
+
 export type PlacedCircles = {
     circles: number[];
     offscreen: boolean;
@@ -119,7 +131,7 @@ export class CollisionIndex {
         simpleProjectionMatrix?: mat4,
         heightOffset: number = 0,
         heightAnchorGround: boolean = true,
-        localScale: LocalScale | null = null,
+        sizing: SymbolSizing = perspectiveSizing,
     ): PlacedBox {
         const x = collisionBox.anchorPointX + translation[0];
         const y = collisionBox.anchorPointY + translation[1];
@@ -133,8 +145,8 @@ export class CollisionIndex {
 
         // `symbol-local-scale` (the Basilical fork): the box is as much smaller as the symbol is drawn, by the same
         // depth the perspective ratio goes by, so the room a far symbol no longer takes is free for others.
-        const localScaleFactor = localScaleAtDepth(projectedPoint.signedDistanceFromCamera, this.projectedCamera.cameraToCenterDistance, localScale);
-        const tileToViewport = textPixelRatio * projectedPoint.perspectiveRatio * localScaleFactor;
+        const localScaleFactor = localScaleAtDepth(projectedPoint.signedDistanceFromCamera, this.projectedCamera.cameraToCenterDistance, sizing.localScale);
+        const tileToViewport = textPixelRatio * (sizing.perspective ? projectedPoint.perspectiveRatio : 1) * localScaleFactor;
         let projectedBox: ProjectedBox;
 
         if (!pitchWithMap && !rotateWithMap) {
@@ -166,6 +178,7 @@ export class CollisionIndex {
                 heightOffset,
                 heightAnchorGround,
                 localScaleFactor,
+                sizing.perspective,
             );
         }
 
@@ -535,6 +548,7 @@ export class CollisionIndex {
         heightOffset: number = 0,
         heightAnchorGround: boolean = true,
         localScaleFactor: number = 1,
+        perspective: boolean = true,
     ): ProjectedBox {
         // These vectors are valid both for screen space viewport-rotation-aligned texts and for pitch-align: map texts that are map-rotation-aligned.
         let vecEastX = 1;
@@ -587,7 +601,7 @@ export class CollisionIndex {
             distanceMultiplier *= getCameraMath(this.projectedCamera).getPitchedTextCorrection(this.projectedCamera, translatedAnchorX, translatedAnchorY, unwrappedTileID);
 
             // This next correction can't be applied when variable anchors are in use.
-            if (!shift) {
+            if (!shift && perspective) {
                 // Shader applies a perspective size correction, we need to apply the same correction.
                 // For non-pitchWithMap texts, this is handled above by multiplying `textPixelRatio` with `projectedPoint.perspectiveRatio`,
                 // which is equivalent to the non-pitchWithMap branch of the GLSL code.

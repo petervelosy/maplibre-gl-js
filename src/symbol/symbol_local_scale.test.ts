@@ -218,4 +218,20 @@ describe('symbol-local-scale in placement', () => {
         const tiles = tilesWith(scaled, near, far);
         expect(place(scaled, tiles).boxes).toEqual(place(scaled, tiles).boxes);
     });
+
+    test('a layer with an icon-offset, drawn without the perspective ratio, collides without it too', () => {
+        // The shaders leave the perspective ratio out of such a layer's size (u_is_offset): a photo card is as large
+        // far off as near, and only the factor makes it smaller.
+        const offset = sitesLayer({'icon-offset': [0, -2], 'text-field': ''});
+        const plain = sitesLayer({'text-field': ''});
+        const scaled = sitesLayer({...layout, 'icon-offset': [0, -2], 'text-field': ''});
+        const flat = place(plain, tilesWith(plain, far), 0).boxes[0];
+        const tilted = place(plain, tilesWith(plain, far)).boxes[0];
+        const perspective = 0.5 + 0.5 / (1 + 1000 * sinPitch / place(plain, tilesWith(plain, far)).c);
+        expect(width(tilted)).toBeCloseTo(width(flat) * perspective, 6);
+        expect(width(place(offset, tilesWith(offset, far)).boxes[0])).toBeCloseTo(width(flat), 6);
+        const after = place(scaled, tilesWith(scaled, far));
+        const factor = localScaleAt(Math.log2(1 + 1000 * sinPitch / after.c), webScale);
+        expect(width(after.boxes[0])).toBeCloseTo(width(flat) * factor, 6);
+    });
 });

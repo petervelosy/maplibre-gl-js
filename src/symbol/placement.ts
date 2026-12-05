@@ -12,10 +12,10 @@ import {translatePosition, warnOnce} from '../util/util.ts';
 import {symbolInstance as symbolInstanceLayout} from '../data/bucket/symbol_attributes.ts';
 import {getCameraMath} from '../camera/camera_math_factory.ts';
 import {getSymbolElevation, symbolLiftMetresPerDepth} from './symbol_elevation.ts';
-import {localScaleOf, type LocalScale} from './symbol_local_scale.ts';
+import {localScaleOf} from './symbol_local_scale.ts';
 
 import type {mat4} from 'gl-matrix';
-import type {FeatureKey, PlacedBox, PlacedCircles} from './collision_index.ts';
+import type {FeatureKey, PlacedBox, PlacedCircles, SymbolSizing} from './collision_index.ts';
 import type {StyleLayer} from '../style/style_layer.ts';
 import type {PossiblyEvaluated} from '../style/properties.ts';
 import type {SymbolLayoutProps, SymbolLayoutPropsPossiblyEvaluated} from '../style/style_layer/symbol_style_layer_properties.g.ts';
@@ -169,6 +169,11 @@ type TileLayerParameters = {
         uSizeT: number;
     };
     collisionGroup: CollisionGroup;
+    /**
+     * Whether the layer has an `icon-offset`: the shaders then draw its symbols without the perspective ratio
+     * (`u_is_offset`, draw_symbol.ts), and its boxes are sized without it too.
+     */
+    hasIconOffset: boolean;
 };
 
 /**
@@ -209,8 +214,8 @@ type SymbolPlacementContext = TileLayerParameters & {
      * symbol's local zoom is worked out (`Placement._localZoom`).
      */
     localZoomOn: boolean;
-    /** `symbol-local-scale` (the Basilical fork) at the map's zoom, or null where the layer's symbols keep their size. */
-    localScale: LocalScale | null;
+    /** How large the layer's symbols are drawn for their distance, which their boxes follow. */
+    sizing: SymbolSizing;
     /** The symbols already placed in this pass, so that a label in more than one tile is placed only once. */
     seenCrossTileIDs: {[k in string | number]: boolean};
     showCollisionBoxes: boolean;
@@ -378,7 +383,8 @@ export class Placement {
             holdingForFade: tile.holdingForSymbolFade(),
             collisionBoxArray,
             partiallyEvaluatedTextSize: symbolSize.evaluateSizeForZoom(symbolBucket.textSizeData, this.projectedCamera.zoom),
-            collisionGroup: this.collisionGroups.get(symbolBucket.sourceID)
+            collisionGroup: this.collisionGroups.get(symbolBucket.sourceID),
+            hasIconOffset: symbolBucket.layers[0]._unevaluatedLayout.hasValue('icon-offset')
         };
 
         if (sortAcrossTiles) {
@@ -418,7 +424,7 @@ export class Placement {
         simpleProjectionMatrix?: mat4,
         heightOffset?: number,
         heightAnchorGround?: boolean,
-        localScale: LocalScale | null = null,
+        sizing?: SymbolSizing,
     ): {
         shift: Point;
         placedGlyphBoxes: PlacedBox;
@@ -443,7 +449,7 @@ export class Placement {
             simpleProjectionMatrix,
             heightOffset,
             heightAnchorGround,
-            localScale,
+            sizing,
         );
 
         if (iconBox) {
@@ -462,7 +468,7 @@ export class Placement {
                 simpleProjectionMatrix,
                 heightOffset,
                 heightAnchorGround,
-                localScale,
+                sizing,
             );
             if (!placedIconBoxes.placeable) return;
         }
@@ -580,7 +586,7 @@ export class Placement {
             minDistance,
             placedByIdentity,
             localZoomOn,
-            localScale: localScaleOf(layout),
+            sizing: {perspective: !bucketPart.parameters.hasIconOffset, localScale: localScaleOf(layout)},
             seenCrossTileIDs,
             showCollisionBoxes
         };
@@ -814,7 +820,7 @@ export class Placement {
                     context.simpleProjectionMatrix,
                     symbolHeightOffset,
                     context.heightAnchorGround,
-                    context.localScale,
+                    context.sizing,
                 );
             };
 
@@ -955,7 +961,7 @@ export class Placement {
             context.simpleProjectionMatrix,
             this._symbolHeightOffset(context, symbolInstance),
             context.heightAnchorGround,
-            context.localScale,
+            context.sizing,
         );
         if (placedFeature?.placeable) {
             this.markUsedOrientation(context.bucket, orientation, symbolInstance);
@@ -1007,7 +1013,7 @@ export class Placement {
                     textAnchorOffset, collisionTextBox, width, height,
                     textBoxScale, context.rotateWithMap, context.pitchWithMap, context.textPixelRatio, context.tileID, context.unwrappedTileID,
                     context.collisionGroup, overlapMode, symbolInstance, context.bucket, orientation, context.translationText, context.translationIcon, variableIconBox, context.getElevation, context.simpleProjectionMatrix, this._symbolHeightOffset(context, symbolInstance), context.heightAnchorGround,
-                    context.localScale);
+                    context.sizing);
 
                 if (result) {
                     placedBox = result.placedGlyphBoxes;
@@ -1040,7 +1046,7 @@ export class Placement {
                 context.simpleProjectionMatrix,
                 this._symbolHeightOffset(context, symbolInstance),
                 context.heightAnchorGround,
-                context.localScale,
+                context.sizing,
             );
             placedBox = {
                 box: placedFakeGlyphBox.box,
