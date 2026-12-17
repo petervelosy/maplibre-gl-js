@@ -35,7 +35,7 @@ import type {FeatureStates} from '../../source/source_state.ts';
 import type {ImagePosition} from '../../render/image_atlas.ts';
 import type {SubdivisionGranularitySetting} from '../../render/subdivision_granularity_settings.ts';
 import type {VectorTileLayerLike} from '@maplibre/vt-pbf';
-import {buildRoof, openSides, metersPerTileUnit, type RoofMesh} from './roof.ts';
+import {buildRoof, openSides, metersPerTileUnit, isTree, tree, type RoofMesh} from './roof.ts';
 
 const FACTOR = Math.pow(2, 13);
 
@@ -417,6 +417,30 @@ export class FillExtrusionBucket implements Bucket {
             // A shaped roof replaces the flat top; a footprint with a hole keeps a flat top, or the roof would
             // span the courtyard.
             let roof: RoofMesh | undefined;
+            // A tree's crown is a closed mesh with no walls and no top (`tree`), as MapLibre Native's fork draws it:
+            // fewer vertices below zoom 17, for the tiles that reach to the horizon. Built as a roof, a tree had no
+            // shape of its own and stood as a box, a flat green square on its trunk.
+            if (isTree(shape)) {
+                if (polygon.length < 1 || polygon[0].length < 3 || isEntirelyOutside(polygon[0])) continue;
+                const crown = tree(polygon[0].map(p => ({x: p.x, y: p.y})), shape,
+                    layout.get('fill-extrusion-roof-height').evaluate(feature, {}, canonical),
+                    layout.get('fill-extrusion-roof-direction').evaluate(feature, {}, canonical),
+                    metersPerTileUnit(canonical), canonical.z < 17);
+                if (!crown.triangles.length) continue;
+                const centroid: CentroidAccumulator = {x: 0, y: 0, sampleCount: 0};
+                const oldVertexCount = this.layoutVertexArray.length;
+                this.processPolygon(centroid, canonical, feature, polygon, subdivisionGranularity, false, false);
+                this.addRoof(crown, true);
+                const addedVertices = this.layoutVertexArray.length - oldVertexCount;
+                const centroidX = Math.floor(centroid.x / centroid.sampleCount), centroidY = Math.floor(centroid.y / centroid.sampleCount);
+                if (anchor && addedVertices > 0) {
+                    const start = this.centroidVertexArray.length, end = start + addedVertices;
+                    if (anchor.ranges.length && anchor.ranges[anchor.ranges.length - 1] === start) anchor.ranges[anchor.ranges.length - 1] = end;
+                    else anchor.ranges.push(start, end);
+                }
+                for (let i = 0; i < addedVertices; i++) this.centroidVertexArray.emplaceBack(centroidX, centroidY);
+                continue;
+            }
             if (shape !== 'flat' && polygon.length === 1 && polygon[0].length >= 3 && !isEntirelyOutside(polygon[0])) {
                 const ring = polygon[0].map(p => ({x: p.x, y: p.y}));
                 roof = buildRoof(ring, shape,

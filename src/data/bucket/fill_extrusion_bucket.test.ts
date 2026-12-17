@@ -2,6 +2,7 @@ import {beforeAll, describe, test, expect} from 'vitest';
 import Point from '@mapbox/point-geometry';
 import {FillExtrusionBucket, TERRAIN_ANCHORED_CENTROID} from './fill_extrusion_bucket.ts';
 import {EXTENT} from '../extent.ts';
+import {tree, metersPerTileUnit} from './roof.ts';
 import {OverscaledTileID} from '../../tile/tile_id.ts';
 import {updateTerrainAnchors, collectExtrusionAnchorPoints, type ExtrusionAnchorPoints} from '../../webgl/draw/draw_fill_extrusion.ts';
 import {MercatorCoordinate} from '../../geo/mercator_coordinate.ts';
@@ -75,6 +76,42 @@ describe('FillExtrusionBucket', () => {
 
         expect(bucketWithoutRounding.layoutVertexArray.length).toBeGreaterThan(0);
         expect(bucketWithRounding.layoutVertexArray.length).toBeGreaterThan(bucketWithoutRounding.layoutVertexArray.length);
+    });
+
+    describe('a tree', () => {
+        // A tree's footprint as data/src/trees.ts writes it: a small square round the trunk, its crown's roof shape.
+        const square = [[4000, 4000], [4040, 4000], [4040, 4040], [4000, 4040], [4000, 4000]];
+        const feature = (roofShape: string): IndexedFeature => ({
+            feature: {type: 3, id: 1, extent: EXTENT, properties: {roofShape, roofHeight: 6, height: 9, base: 3},
+                loadGeometry: () => [square.map(([x, y]) => new Point(x, y))]} as any,
+            id: 1, index: 0, sourceLayerIndex: 0
+        });
+        const populate = (roofShape: string, z: number) => {
+            const bucket = createFillExtrusionBucket({id: 'trees',
+                layout: {'fill-extrusion-roof-shape': ['get', 'roofShape'], 'fill-extrusion-roof-height': ['get', 'roofHeight'],
+                    'fill-extrusion-roof-direction': 40},
+                paint: {'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-base': ['get', 'base']}});
+            bucket.populate([feature(roofShape)], createPopulateOptions([]), {z, x: 0, y: 0} as any);
+            return bucket;
+        };
+
+        test.each(['tree', 'tree-conifer', 'tree-pine'])('a %s is its crown and nothing else: no walls, no flat top', (shape) => {
+            const ring = square.slice(0, 4).map(([x, y]) => ({x, y}));
+            for (const z of [16, 18]) {
+                const crown = tree(ring, shape as any, 6, 40, metersPerTileUnit({z, x: 0, y: 0} as any), z < 17);
+                const bucket = populate(shape, z);
+                expect(crown.vertices.length).toBeGreaterThan(10);
+                expect(bucket.layoutVertexArray.length).toBe(crown.vertices.length);
+                expect(bucket.indexArray.length).toBe(crown.triangles.length);
+                expect(bucket.centroidVertexArray.length).toBe(crown.vertices.length);
+            }
+        });
+
+        test('a flat crown is still the box it was', () => {
+            const bucket = populate('flat', 18);
+            // Four walls of four vertices and a top of four.
+            expect(bucket.layoutVertexArray.length).toBe(20);
+        });
     });
 
     describe('a building reaching past its tile on terrain', () => {
