@@ -184,7 +184,10 @@ export class VectorTileWorkerSource implements WorkerSource {
         const {tileID, overzoomParameters} = params;
         const {maxZoomTileID} = overzoomParameters;
 
-        const cacheKey = `${maxZoomTileID.key}_${tileID.key}_${params.request?.url}`;
+        // The source layers drawn as fill-extrusion keep their footprints whole (`sliceVectorTileLayer`).
+        const families = this.layerIndex.familiesBySource[params.source] ?? {};
+        const extruded = Object.keys(families).filter(name => families[name].some(family => family[0]?.type === 'fill-extrusion'));
+        const cacheKey = `${maxZoomTileID.key}_${tileID.key}_${params.request?.url}_${extruded.join(',')}`;
         const cachedOverzoomTile = this.overzoomedTileResultCache.get(cacheKey);
 
         if (cachedOverzoomTile) {
@@ -194,7 +197,7 @@ export class VectorTileWorkerSource implements WorkerSource {
         const overzoomedVectorTile = new VectorTileOverzoomed();
 
         for (const sourceLayer of Object.values(maxZoomVectorTile.layers)) {
-            const slicedTileLayer = sliceVectorTileLayer(sourceLayer, maxZoomTileID, tileID.canonical);
+            const slicedTileLayer = sliceVectorTileLayer(sourceLayer, maxZoomTileID, tileID.canonical, extruded.includes(sourceLayer.name));
             if (slicedTileLayer.length > 0) {
                 overzoomedVectorTile.addLayer(slicedTileLayer);
             }

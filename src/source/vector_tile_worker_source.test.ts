@@ -327,6 +327,38 @@ describe('vector tile worker source', () => {
         expect(new VectorTile(new PbfReader(loaded.rawTileData)).layers.water).toBeDefined();
     });
 
+    test('VectorTileWorkerSource keeps footprints whole in an overzoomed tile when a fill-extrusion layer draws them', async () => {
+        // The Pakkhús in Ólafsvík (way/236145110), across the z18 edge at row 68399: sliced for a fill it is cut there,
+        // for a fill-extrusion it stays whole, or its piece in this tile builds a roof of its own.
+        const rawTileData = readTileFixture('buildings-16-28451-17099.mvt');
+        server.respondWith('http://localhost:2900/16/28451/17099.pbf', request => {
+            request.respond(200, {'Content-Type': 'application/x-protobuf'}, rawTileData as any);
+        });
+        server.autoRespond = true;
+        const southernmost = async (type: 'fill' | 'fill-extrusion', uid: number) => {
+            const source = new VectorTileWorkerSource(actor, new StyleLayerIndex([{id: 'buildings', type, source: 'source', 'source-layer': 'buildings'}]), []);
+            const result = await source.loadTile({
+                source: 'source',
+                uid,
+                tileID: new OverscaledTileID(18, 0, 18, 113807, 68398),
+                request: {url: 'http://localhost:2900/18/113807/68398.pbf'},
+                subdivisionGranularity: SubdivisionGranularitySetting.noSubdivision,
+                overzoomParameters: {
+                    maxZoomTileID: new CanonicalTileID(16, 28451, 17099),
+                    overzoomRequest: {url: 'http://localhost:2900/16/28451/17099.pbf'}
+                }
+            } as WorkerTileParameters) as WorkerTileWithData;
+            const layer = new VectorTile(new PbfReader(result.rawTileData)).layers.buildings;
+            for (let i = 0; i < layer.length; i++) {
+                const feature = layer.feature(i);
+                if (feature.properties.osmId === 236145110) return Math.max(...feature.loadGeometry()[0].map(p => p.y));
+            }
+            return undefined;
+        };
+        await expect(southernmost('fill', 1)).resolves.toBe(4096 + 128);
+        await expect(southernmost('fill-extrusion', 2)).resolves.toBe(4976);
+    });
+
     test('VectorTileWorkerSource.reloadTile does not parse a tile whose load failed', async () => {
         server.respondWith([404, {}, '']);
         server.autoRespond = true;
