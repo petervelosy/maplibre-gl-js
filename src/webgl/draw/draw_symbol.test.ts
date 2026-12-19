@@ -224,7 +224,7 @@ describe('drawSymbol', () => {
 });
 
 /** Draws one tile of an icon layer with `layout`, the fork's properties included, and returns each draw's depth mode and 3D uniforms. */
-function drawIcons(layout: Record<string, unknown>, data = createFrameRenderData()) {
+function drawIcons(layout: Record<string, unknown>, data = createFrameRenderData(), tileCount = 1) {
     const painterMock = new Painter(null);
     painterMock.context = {gl: {LEQUAL: 0x0203}, activeTexture: {set: () => {}}} as any;
     const frameRenderContext = new FrameRenderContext({projectedCamera: createProjectedCamera(), worldCoordinateHelper: mercatorWorldCoordinateHelper, terrain: null, data, context: painterMock.context, programCache: null, currentPass: 'translucent', projection: null});
@@ -233,8 +233,11 @@ function drawIcons(layout: Record<string, unknown>, data = createFrameRenderData
     const layer = new SymbolStyleLayer({id: 'pins', source: 'sites', type: 'symbol', layout, paint: {}} as unknown as SymbolLayerSpecification, {});
     layer.recalculate({zoom: 16, zoomHistory: {} as ZoomHistory} as EvaluationParameters, []);
 
-    const tileId = new OverscaledTileID(16, 0, 16, 0, 0);
-    tileId.terrainRttPosMatrix32f = createIdentityMat4f32();
+    const tileIds = Array.from({length: tileCount}, (_, x) => {
+        const id = new OverscaledTileID(16, 0, 16, x, 0);
+        id.terrainRttPosMatrix32f = createIdentityMat4f32();
+        return id;
+    });
     const programMock = new Program(null, null, null, null, null, null, null, null);
     const draws: Array<{depthMode: any; occlusion: number; fade: number; lift: number}> = [];
     vi.mocked(programMock.draw).mockImplementation((_context, _mode, depthMode, _stencil, _color, _cull, uniformValues: any) => {
@@ -244,15 +247,18 @@ function drawIcons(layout: Record<string, unknown>, data = createFrameRenderData
     const bucketMock = new SymbolBucket(null);
     bucketMock.icon = {programConfigurations: {get: () => {}}, segments: {get: () => [1]}, hasVisibleVertices: true} as any;
     bucketMock.iconSizeData = {kind: 'constant', layoutSize: 1};
-    const tile = new Tile(tileId, 256);
-    tile.imageAtlasTexture = {bind: () => {}} as any;
-    tile.getBucket = () => bucketMock;
-    tile.tileID = tileId;
+    const tiles = tileIds.map((tileId) => {
+        const tile = new Tile(tileId, 256);
+        tile.imageAtlasTexture = {bind: () => {}} as any;
+        tile.getBucket = () => bucketMock;
+        tile.tileID = tileId;
+        return tile;
+    });
     const tileManagerMock = new TileManager(null, null, null);
     tileManagerMock.map = {showCollisionBoxes: false} as any as Map;
-    tileManagerMock.getTile = () => tile;
+    tileManagerMock.getTile = (id) => tiles[tileIds.indexOf(id)];
 
-    drawSymbols(painterMock, tileManagerMock, layer, [tileId], frameRenderContext);
+    drawSymbols(painterMock, tileManagerMock, layer, tileIds, frameRenderContext);
     return {draws, frameRenderContext};
 }
 
@@ -277,6 +283,14 @@ describe('symbol-occlusion-opacity', () => {
         expect(draws[1].depthMode.range).toEqual(frameRenderContext.depthRangeFor3D);
         // And writes it, so that a card on a stem hides the stems behind it.
         expect(draws[1].depthMode.mask).toBe(DepthMode.ReadWrite);
+    });
+
+    // A faint copy drawn over everything after another tile's symbols were drawn in full lay over them: the card of a
+    // site further off showed through, half transparent, on the card in front of it (Harpa over the Central Bank of
+    // Iceland, Reykjavík, Peter, 19 December 2026). Every tile's faint pass comes first, then every tile's full one.
+    test('draws every tile faintly before any tile in full', () => {
+        const {draws} = drawIcons({'icon-image': 'pin', 'symbol-occlusion-opacity': 0.3}, createFrameRenderData(), 3);
+        expect(draws.map(d => d.fade)).toEqual([0.3, 0.3, 0.3, 1, 1, 1]);
     });
 
     test('is not drawn in 3D on the globe', () => {

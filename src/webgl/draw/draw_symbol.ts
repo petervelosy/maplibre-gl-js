@@ -490,21 +490,24 @@ function drawLayerSymbols(
     // view, as placement lifts it (symbolLiftMetresPerDepth).
     const zLift = layer.layout.get('symbol-placement') === 'point' ? symbolLiftMetresPerDepth(projectedCamera, layer.layout.get('symbol-z-lift')) : 0;
 
-    for (const segmentState of tileRenderState) {
-        const state = segmentState.state;
+    // Pass by pass, each over every tile: the faint copies are drawn over everything, so one drawn after another
+    // tile's symbols were drawn in full lay over those, and the card of a site further off showed through, half
+    // transparent, on the card in front of it.
+    for (const pass of passes) {
+        for (const segmentState of tileRenderState) {
+            const state = segmentState.state;
 
-        context.activeTexture.set(gl.TEXTURE0);
-        state.atlasTexture.bind(state.atlasInterpolation, gl.CLAMP_TO_EDGE);
-        if (state.atlasTextureIcon) {
-            context.activeTexture.set(gl.TEXTURE1);
+            context.activeTexture.set(gl.TEXTURE0);
+            state.atlasTexture.bind(state.atlasInterpolation, gl.CLAMP_TO_EDGE);
             if (state.atlasTextureIcon) {
-                state.atlasTextureIcon.bind(state.atlasInterpolationIcon, gl.CLAMP_TO_EDGE);
+                context.activeTexture.set(gl.TEXTURE1);
+                if (state.atlasTextureIcon) {
+                    state.atlasTextureIcon.bind(state.atlasInterpolationIcon, gl.CLAMP_TO_EDGE);
+                }
             }
-        }
 
-        const isHalo = state.isSDF && state.hasHalo;
-        const twoPassHalo = isGlyphOverlap || state.hasCursiveText;
-        for (const pass of passes) {
+            const isHalo = state.isSDF && state.hasHalo;
+            const twoPassHalo = isGlyphOverlap || state.hasCursiveText;
             const uniformValues = state.uniformValues;
             uniformValues['u_occlusion'] = +occluded;
             uniformValues['u_occlusion_fade'] = pass.fade;
