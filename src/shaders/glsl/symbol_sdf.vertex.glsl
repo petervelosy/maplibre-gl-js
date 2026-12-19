@@ -94,10 +94,12 @@ void main() {
     }
     // Faint in the pass of `symbol-occlusion-opacity` that goes over everything.
     total_opacity *= u_occlusion_fade;
-    // A stem and its foot are not drawn in that pass: they would show through the buildings and the plates in front of
-    // them. Where they are hidden, they are hidden, as a stem built of the buildings' own stuff would be. The card or
-    // plate up on the stem is drawn faintly where it is hidden, as a pin is, so that it is not lost.
-    if (stem > 1.5 && u_occlusion_fade < 1.0) {
+    // Nothing on a stem is drawn in that pass. A stem and its foot would show through the buildings and the plates in
+    // front of them: where they are hidden, they are hidden, as a stem built of the buildings' own stuff would be. The
+    // card or plate up on the stem is never hidden by a building (symbolStandOnStem), only by a nearer card or plate,
+    // and there a faint copy of it showed through the nearer one, over it, wherever the nearer one's tile was drawn
+    // first: a ghost of the Harpa's caption over the Central Bank's photo. A card is drawn whole or not at all.
+    if (stem > 0.5 && u_occlusion_fade < 1.0) {
         gl_Position = vec4(-2., -2., -2., 1.);
         return;
     }

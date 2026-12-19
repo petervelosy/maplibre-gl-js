@@ -11,6 +11,7 @@ import {FrameRenderContext} from '../../render/frame_render_context.ts';
 import {Program} from '../program.ts';
 import {drawSymbols} from './draw_symbol.ts';
 import {DepthMode} from '../depth_mode.ts';
+import {shaders} from '../../shaders/shaders.ts';
 import {symbolLiftMetresPerDepth} from '../../symbol/symbol_elevation.ts';
 import * as symbolProjection from '../../symbol/projection.ts';
 import {createIdentityMat4f32} from '../../util/util.ts';
@@ -277,6 +278,17 @@ describe('symbol-occlusion-opacity', () => {
         expect(draws[1].depthMode.range).toEqual(frameRenderContext.depthRangeFor3D);
         // And writes it, so that a card on a stem hides the stems behind it.
         expect(draws[1].depthMode.mask).toBe(DepthMode.ReadWrite);
+    });
+
+    // A card or plate up on a stem is in front of every building, so only a nearer card or plate ever hides it, and a
+    // faint copy of it drawn over everything showed through the nearer one wherever that one's tile was drawn first:
+    // a ghost of the Harpa's caption over the Central Bank's photo (Reykjavík, the Iceland guide). Nothing on a stem
+    // is drawn in the faint pass; pins, with no stem, still are.
+    test.each(['symbolIcon', 'symbolSDF', 'symbolTextAndIcon'] as const)('%s draws nothing on a stem in the faint pass', (name) => {
+        // The sources are minified: compared without their spaces.
+        const source = shaders[name].vertexSource.replace(/\s+/g, '');
+        expect(source).toContain('if(stem>0.5&&u_occlusion_fade<1.0){gl_Position=vec4(-2.,-2.,-2.,1.);return;}');
+        expect(source).not.toContain('stem>1.5&&u_occlusion_fade');
     });
 
     test('is not drawn in 3D on the globe', () => {
